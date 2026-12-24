@@ -1,0 +1,249 @@
+"""统计、分享卡片、放映和场次返回。只操作独立数据包。"""
+import json
+import re
+import struct
+import time
+import unittest
+
+from test_data import DataCase, ui
+
+cards = ui.directory.removesuffix('files') + 'cache/Cards'
+
+
+class Review(DataCase):
+    def seek(self, key, year=0):
+        for _ in range(9):
+            views = self.dump()
+            body = next(v for v in views if v['id'] == f'statsBody-{year}')
+            left, top, right, bottom = map(int, re.findall(r'-?\d+', body['bounds']))
+            node = next((v for v in views if v['id'] == key), None)
+            if node and top + 12 < ui.center(node)[1] < bottom - 12:
+                return node
+            x = (left + right) // 2
+            h = bottom - top
+            ui.event('swipe', x, bottom - h // 6, x, top + h // 3, 1400)
+            time.sleep(.45)
+        self.fail(f'未滚动到 {key}')
+
+    def metrics(self, values):
+        self.find('metric-0')
+        labels = {v['id']: v['text'] for v in self.dump()}
+        for i, n in enumerate(values):
+            self.assertEqual(labels[f'metric-{i}'].split()[-1], str(n))
+
+    def test_overview_trend_format_and_cinema(self):
+        self.reset()
+        self.steps('stats')
+        self.metrics([36, 30, 11, 8])
+        self.find('NT$330')
+        texts = {v['text'] for v in self.dump()}
+        for label in ['¥1700.50', '29 场有票价', '¥58.6', 'HK$285', 'HK$95', 'JP¥4000', 'JP¥2000', 'NT$330']:
+            self.assertIn(label, texts)
+        self.seek('metricMode-1')
+        self.steps('metricMode-1')
+        self.seek('trend-7')
+        self.steps('trend-7')
+        self.find('2026 年 · 16 场 · ¥660')
+        self.seek('format-0')
+        self.steps('format-0')
+        self.assertEqual('36%', self.find('formatValue')['text'])
+        self.steps('format-0')
+        self.assertEqual('36', self.find('formatValue')['text'])
+        self.seek('rank-0')
+        self.steps('rank-0')
+        self.find('cinemaRecords')
+        self.find('万达影城（CBD店）')
+        self.steps('toolBack')
+        self.seek('monthly-10')
+        self.steps('monthly-10')
+        self.assertIn('11 月 · 7 场', self.find('monthly-value')['text'])
+
+    def test_year_scope_rewatch_and_calendar(self):
+        self.reset()
+        self.steps('stats')
+        self.find('metric-0')
+        self.swipe(self.find('statsPager'), 'left')
+        self.find('statsBody-2026')
+        self.assertEqual('true', self.find('stats-2026')['selected'])
+        self.metrics([16, 15, 10, 8])
+        self.find('¥659.50')
+        self.seek('yoy', 2026)
+        self.find('↑8 (+100%)')
+        self.find('↑¥250 (+61%)')
+        self.seek('rewatch-0', 2026)
+        self.steps('rewatch-0', 'result-p02')
+        self.find('1 / 2')
+        self.swipe(self.find('details'), 'left')
+        self.find('2 / 2')
+        self.find('title-p08')
+        self.steps('back')
+        time.sleep(.35)
+        self.steps('toolBack')
+        self.seek('activeDays', 2026)
+        self.assertIn('共观影 15 天', self.find('activeDays')['text'])
+        self.seek('day-7-1', 2026)
+        self.steps('day-7-1')
+        self.find('7 月 1 日 · 未观影')
+        self.steps('day-12-22')
+        self.find('12 月 22 日 · 1 场')
+        self.steps('dayFilm-p02')
+        self.find('1 / 1')
+        self.find('title-p02')
+
+    def png(self, height=0):
+        self.find('rendered', 12)
+        name = ui.shell('-b', ui.bundle, 'ls', '-t', cards).split()[0]
+        file = self.base / name
+        ui.hdc('file', 'recv', '-b', ui.bundle, cards + '/' + name, file)
+        data = file.read_bytes()
+        self.assertTrue(data.startswith(b'\x89PNG\r\n\x1a\n'))
+        w, h = struct.unpack('>II', data[16:24])
+        self.assertEqual(1200, w)
+        if height:
+            self.assertEqual(height, h)
+        return h, data
+
+    def test_six_images_and_year_switch(self):
+        self.reset()
+        self.steps('film-p02', 'share')
+        _, dark = self.png(2238)
+        self.steps('style-1')
+        self.assertNotEqual(dark, self.png(2238)[1])
+        self.steps('layout-1')
+        _, paper = self.png(630)
+        self.steps('style-0')
+        self.assertNotEqual(paper, self.png(630)[1])
+        self.steps('shareDone', 'back')
+        time.sleep(.35)
+        self.steps('stats', 'stats-2026', 'annual')
+        self.find('2026 年度报告')
+        _, dark = self.png(3310)
+        self.steps('style-1')
+        self.assertNotEqual(dark, self.png(3310)[1])
+        self.steps('pickYear', '2024 年')
+        self.find('2024 年度报告')
+        self.assertNotEqual(dark, self.png()[1])
+
+    def test_growing_ticket_and_poster_wall(self):
+        data = json.loads(ui.sample)
+        data['records'][1]['note'] *= 15
+        data['posters'] = {}
+        for i, record in enumerate(data['records'][:12]):
+            title = record['title']
+            match = dict(id=1000+i, title=title, year=2026, poster='/night.png' if i % 2 else '/dawn.png')
+            data['posters'][title + '|2026'] = dict(match=match, updatedAt=1)
+        self.reset(json.dumps(data).encode())
+        self.steps('film-p02', 'share')
+        self.assertGreater(self.png()[0], 2238)
+        self.steps('shareDone', 'back')
+        time.sleep(.35)
+        self.steps('stats', 'annual')
+        # 每行四张，八张上限，片墙标题和两行图高共 300 vp。
+        self.png(3310 + 300 * 3)
+
+    def test_screening_countdown(self):
+        data = json.loads(ui.sample)
+        data['records'][0].update(date='2099.12.25', year=2099)
+        self.reset(json.dumps(data).encode())
+        self.steps('film-p01', 'playCurrent')
+        self.find('screening')
+        ui.event('keyEvent', 2050)  # 空格暂停，固定待看场次
+        self.assertEqual('银河漫游', self.find('playTitle')['text'])
+        self.assertTrue(self.find('playCaption')['text'].startswith('待看 · '))
+        self.steps('flip')
+        self.find('ticketBack')
+        self.find('轻点翻回')
+
+    def test_year_flip_scrub_and_keyboard(self):
+        self.reset()
+        self.steps('play-2026', 'pause')
+        self.assertEqual('银河漫游', self.find('playTitle')['text'])
+        ui.event('keyEvent', 2015)  # 方向键右
+        self.find('雾港来信')
+        ui.event('keyEvent', 2054)  # 回车
+        self.find('ticketBack')
+        ui.event('keyEvent', 2070)  # Esc
+        time.sleep(.55)
+        self.assertFalse(any(v['id'] == 'ticketBack' for v in self.dump()))
+        self.steps('shuffle')
+        self.assertEqual('雾港来信', self.find('playTitle')['text'])
+        self.steps('shuffle')
+        bar = self.find('scrubber')
+        x, y = ui.center(bar)
+        right = int(re.findall(r'\d+', bar['bounds'])[2])
+        ui.event('swipe', x, y, right - 1, y, 850)
+        self.find('风的方向')
+        self.steps('next')
+        self.assertEqual('银河漫游', self.find('playTitle')['text'])
+        self.steps('flip')
+        self.find('ticketBack')
+        ui.event('keyEvent', 'Back')
+        time.sleep(.55)
+        self.find('screening')
+        ui.event('keyEvent', 2070)
+        self.find('stats')
+
+    def test_from_current_and_reduced_motion(self):
+        self.reset()
+        self.steps('layout', 'film-p01')
+        self.find('1 / 36')
+        self.swipe(self.find('details'), 'left')
+        self.find('2 / 36')
+        self.steps('playCurrent', 'pause')
+        self.assertEqual('雾港来信', self.find('playTitle')['text'])
+        self.steps('closePlay')
+        self.find('2 / 36')
+        x, y = ui.center(self.find('detailScroll-p02'))
+        ui.event('swipe', x, y // 2, x, y + y // 2, 2250)
+        time.sleep(.65)
+        self.find('film-p02')
+        self.steps('more', '减少动态效果', 'more', '随机放映', 'pause')
+        current = self.find('playTitle')['text']
+        self.steps('flip')
+        self.find('ticketBack')
+        self.steps('flip', 'shuffle')
+        self.assertEqual(current, self.find('playTitle')['text'])
+        self.swipe(self.find('stage'), 'left')
+        self.find('screening')
+        self.steps('closePlay')
+        self.find('stats')
+
+    def test_playback_lifecycle(self):
+        self.reset()
+        home = {key: self.find(key)['bounds'] for key in ('stats', 'counts', 'add')}
+        self.steps('more', '全部放映')
+        self.find('screening')
+        self.assertEqual('银河漫游', self.find('playTitle')['text'])
+        def locks():
+            dump = ui.shell("hidumper -s PowerManagerService -a '-r'")
+            return set(re.findall(r'type=SCREEN name=(windowLock_\S+).*state=1', dump))
+        active = locks()
+        self.assertTrue(active)
+        time.sleep(3.6)
+        self.assertFalse(any(v['id'] == 'pause' for v in self.dump()))
+        self.find('雾港来信', limit=5)
+        ui.event('keyEvent', 2054)
+        self.find('ticketBack')
+        time.sleep(6.2)
+        self.assertEqual('雾港来信', self.find('playTitle')['text'])
+        ui.event('keyEvent', 2054)
+        time.sleep(.5)
+        ui.event('keyEvent', 'Home')
+        time.sleep(1)
+        self.assertFalse(active & locks())
+        time.sleep(5.6)
+        self.start()
+        self.assertEqual('雾港来信', self.find('playTitle')['text'])
+        ui.event('keyEvent', 2050)  # 空格
+        self.assertTrue(locks())
+        time.sleep(6.2)
+        self.assertEqual('雾港来信', self.find('playTitle')['text'])
+        self.steps('closePlay')
+        self.find('stats')
+        self.assertFalse(active & locks())
+        for key, bounds in home.items():
+            self.assertEqual(bounds, self.find(key)['bounds'], key)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

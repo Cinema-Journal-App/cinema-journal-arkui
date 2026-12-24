@@ -1,0 +1,189 @@
+import { LengthMetrics } from '@kit.ArkUI'
+import { common } from '@kit.AbilityKit'
+import { coverImage } from '../model/FilmCatalog'
+import { Film } from '../model/Library'
+import { logos } from '../model/Logos'
+import { amber, ink, mono, muted, serif, iconColor, themeColor } from './Design'
+
+@ComponentV2
+export struct CoverImage {
+  @Require @Param path: string
+  @Param pixels: number = 342
+  @Param backdrop: boolean = false
+  @Local source: string = ''
+  private job: number = 0
+
+  aboutToAppear(): void { this.load() }
+  aboutToDisappear(): void { this.job++ }
+
+  @Monitor('path', 'pixels')
+  load(): void {
+    const job = ++this.job
+    this.source = ''
+    if (!this.path) { return }
+    const host = this.getUIContext().getHostContext() as common.UIAbilityContext
+    coverImage(host.cacheDir, this.path, this.pixels, (uri: string): void => {
+      if (job === this.job) { this.source = uri }
+    })
+  }
+
+  build() {
+    Stack() {
+      if (this.source) {
+        Image(this.source).objectFit(ImageFit.Cover).width('100%').height('100%')
+          .id((this.backdrop ? 'backdrop-' : 'poster-') + this.pixels + this.path)
+      }
+    }.width('100%').height('100%').hitTestBehavior(HitTestMode.None)
+  }
+}
+
+@ComponentV2
+export struct Poster {
+  @Require @Param film: Film
+  @Require @Param posterWidth: number
+  @Param posterHeight: number = 0
+  @Param corner: number = 10
+  @Param lift: number = 9
+  @Param showStatus: boolean = false
+  @Param pixels: number = 342
+
+  private letterScale(): number {
+    return this.film.vertical ? Math.min(0.19, 0.96 / this.film.posterText.split('\n').length) : 0.13
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Text(this.film.posterText).fontSize(this.posterWidth * this.letterScale() + 'vp')
+        .lineHeight(this.posterWidth * this.letterScale() * 1.2 + 'vp')
+        .fontWeight(FontWeight.Medium).fontFamily(serif).fontColor('#F5FFFFFF')
+        .maxLines(6).textOverflow({ overflow: TextOverflow.Ellipsis })
+        .margin(this.posterWidth * 0.11)
+      Text('影 见').fontSize(Math.max(7, this.posterWidth * 0.065) + 'vp').fontColor('#69FFFFFF')
+        .position({ right: this.posterWidth * 0.09, bottom: this.posterWidth * 0.09 })
+      if (this.film.poster?.poster) {
+        CoverImage({ path: this.film.poster?.poster ?? '', pixels: this.pixels })
+      }
+      if (this.film.upcoming && this.showStatus) {
+        Text('待看').fontSize(10).fontColor('#191004').fontWeight(FontWeight.Bold)
+          .backgroundColor(amber).borderRadius(16).padding({ left: 7, right: 7, top: 2, bottom: 2 })
+          .position(this.posterHeight && this.film.poster?.poster ? { left: 6, top: 6 } : { right: 6, top: 6 })
+      }
+    }.width(this.posterWidth).height(this.posterHeight || this.posterWidth * 1.5)
+    .linearGradient({ angle: 180, colors: [[this.film.topColor, 0], [this.film.bottomColor, 1]] })
+    .borderRadius(this.corner).clip(true)
+    .shadow({ radius: this.lift, offsetY: this.lift * 0.48, color: '#38000000' })
+    .accessibilityGroup(true).accessibilityText(this.film.record.title)
+  }
+}
+
+@ComponentV2
+export struct PosterTile {
+  @Require @Param film: Film
+  @Require @Param tileWidth: number
+  @Require @Param marker: string
+  @Require @Param lifted: boolean
+  @Param reduced: boolean = true
+
+  build() {
+    Column() {
+      Poster({ film: this.film, posterWidth: this.tileWidth, showStatus: true }).id(this.marker).opacity(this.lifted ? 0 : 1)
+      Text(this.film.record.title).fontSize(13).fontColor(ink).fontWeight(FontWeight.Medium)
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 8, bottom: 3, left: 2, right: 2 })
+      Row({ space: 5 }) {
+        Text(this.film.shortDate).fontColor(muted).fontFamily(mono).fontSize(11).maxLines(1)
+        if (this.film.shortFormat) {
+          Row().width(5).height(5).borderRadius(5).backgroundColor(this.film.print.tint)
+          Text(this.film.shortFormat).fontSize(11).fontColor(muted).maxLines(1)
+            .textOverflow({ overflow: this.reduced ? TextOverflow.Ellipsis : TextOverflow.MARQUEE }).layoutWeight(1)
+        }
+      }.width('100%').padding({ left: 2, right: 2 })
+    }.alignItems(HorizontalAlign.Start).width(this.tileWidth)
+  }
+}
+
+@ComponentV2
+export struct PrintBadge {
+  @Param caption: string = ''
+  @Param logoName: string | null = null
+  @Param tint: string = ''
+  @Param onBlack: boolean = false
+  @Param suffix: string = ''
+
+  private color(): number {
+    const ui = this.getUIContext()
+    if (this.onBlack) { return 0xFFFFFFFF }
+    if (!this.tint) { return themeColor(ui, muted) }
+    const dark = (themeColor(ui, ink) & 255) > 128
+    const rgb = parseInt(this.tint.slice(1), 16)
+    const channel = (n: number): number => {
+      return Math.round(dark ? n * 0.5 + 255 * 0.5 : n * 0.81)
+    }
+    return 0xFF000000 + channel((rgb >> 16) & 255) * 65536 + channel((rgb >> 8) & 255) * 256 + channel(rgb & 255)
+  }
+
+  private backdrop(): string {
+    return this.onBlack ? '#00FFFFFF' : (this.tint ? '#20' + this.tint.slice(1) : '#2578716C')
+  }
+
+  build() {
+    Row() {
+      if (this.logoName && logos.has(this.logoName)) {
+        Image(logos.get(this.logoName)!.source)
+          .width(Math.min(90, 10 * logos.get(this.logoName)!.ratio)).height(10)
+          .objectFit(ImageFit.Contain).flexShrink(1).fillColor(this.color()).renderMode(ImageRenderMode.Template)
+          .colorFilter(iconColor(this.getUIContext(), this.color()))
+          .accessibilityText(this.caption)
+        if (this.suffix) {
+          Text(this.suffix).fontSize(11).fontColor(this.color()).maxLines(1).margin({ left: 4 })
+            .textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+        }
+      } else {
+        Text(this.caption).fontSize(11).fontColor(this.color()).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis }).fontWeight(FontWeight.Medium)
+      }
+    }.constraintSize({ minHeight: 20 }).padding({ left: 6, right: 6, top: 3, bottom: 3 })
+    .backgroundColor(this.backdrop()).borderRadius(20)
+    .border({ width: this.onBlack ? 0.8 : 0, color: '#70FFFFFF' })
+  }
+}
+
+@ComponentV2
+export struct CompactTags {
+  @Require @Param film: Film
+  @Param onBlack: boolean = false
+
+  @Computed
+  get mainTitle(): string {
+    if (this.film.print.merged) { return this.film.record.special ?? '' }
+    if (!this.film.print.primaryLogo && this.film.print.extra) {
+      return ((this.film.print.dimension ?? '') + ' ' + this.film.print.extra).trim()
+    }
+    return this.film.print.dimension ?? ''
+  }
+
+  @Computed
+  get variant(): string {
+    if (!this.onBlack || this.film.print.primaryLogo === 'format-cinity-led') { return '' }
+    return (this.film.print.merged ? this.film.print.variant : this.film.print.extra) ?? ''
+  }
+
+  build() {
+    Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(4), cross: LengthMetrics.vp(6) } }) {
+      if (this.film.print.primaryLogo || this.mainTitle) {
+        PrintBadge({ caption: this.mainTitle || this.film.record.format, logoName: this.film.print.primaryLogo,
+          tint: !this.film.print.primaryLogo && this.mainTitle === this.film.print.dimension ? '' : this.film.print.listTint,
+          onBlack: this.onBlack, suffix: this.variant }).constraintSize({ maxWidth: '100%' })
+      }
+      if (this.film.print.dimension && (this.film.print.primaryLogo || this.film.print.merged)) {
+        PrintBadge({ caption: this.film.print.dimension, onBlack: this.onBlack })
+      }
+      if (!this.film.print.merged && this.film.record.special) {
+        PrintBadge({ caption: this.film.record.special, logoName: this.film.print.hallLogo,
+          tint: this.film.print.hallColor, onBlack: this.onBlack, suffix: this.onBlack ? this.film.print.variant ?? '' : '' })
+      }
+      ForEach(this.film.print.summarySounds, (logo: string) => {
+        PrintBadge({ caption: this.film.record.format, logoName: logo, tint: this.film.print.filmColor, onBlack: this.onBlack })
+      }, (logo: string): string => logo)
+    }.width('100%').height(23).clip(true)
+  }
+}

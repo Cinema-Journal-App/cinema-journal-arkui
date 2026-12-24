@@ -1,0 +1,277 @@
+"""识票专项包仅替换相册选图和 OCR 行，识码、图片处理、网络、表单与存储走正式实现。"""
+import base64
+import json
+import subprocess
+import time
+import unittest
+from pathlib import Path
+
+from test_data import DataCase, core, ui
+
+ui.bundle = 'app.yingjian.harmony.tickets'
+photos = ui.directory + '/TicketPhotos'
+cache = ui.directory.rsplit('/', 1)[0] + '/cache'
+samples = core / 'fixtures/tickets'
+
+
+class Tickets(DataCase):
+    def sample(self, name='month'):
+        self.put('sample.jpg', (samples / (name + '.jpg')).read_bytes())
+        ui.hdc('file', 'send', '-b', ui.bundle, samples / (name + '.lines.json'), cache + '/lines.json')
+
+    def album(self, name='month', expected='本机识别完成'):
+        self.sample(name)
+        self.steps('scan-album')
+        self.find(expected, 15)
+
+    def image(self, record_id):
+        dst = self.base / 'archived.jpg'
+        ui.hdc('file', 'recv', '-b', ui.bundle, photos + '/' + record_id + '.jpg', dst)
+        self.pixels(dst, 'original')
+        return dst.read_bytes()
+
+    def pixels(self, path, mode):
+        subprocess.run(['swift', Path(__file__).with_name('ticket-pixels.swift'), path, mode], check=True)
+
+    def files(self):
+        return ui.shell('-b', ui.bundle, 'ls', photos).split()
+
+    def swipe_form(self, *, to_cinema=False):
+        area = next(v for v in self.dump() if v['type'] == 'Scroll' and v['scrollable'] == 'true')
+        if to_cinema:
+            x, y = ui.center(area)
+            ui.event('swipe', x, y + y // 3, x, y - y // 6, 700)
+            time.sleep(.5)
+        else:
+            self.swipe(area, 'up')
+
+    def test_quick_entry_and_settings(self):
+        self.reset()
+        ui.event('longClick', *ui.center(self.find('add')))
+        self.find('扫描纸质票')
+        self.find('从相册识票')
+        self.steps('手动录入')
+        self.album()
+        self.steps('scanSettings')
+        self.find('localEngine')
+        self.steps('visionMode云端 AI')
+        self.find('provider')
+        self.steps('visionMode本机识别', 'panelDone')
+        self.find('晚风吹过')
+        self.find('complete')
+        self.find('original')
+
+    def test_complete_and_revert(self):
+        data = json.loads(ui.sample)
+        old = next(r for r in data['records'] if r['id'] == 'p09')
+        old.update(hall='原有影厅', note='保留备注')
+        self.reset(json.dumps(data, ensure_ascii=False).encode())
+        self.steps('add')
+        self.album()
+        self.find('mark-title')
+        self.find('mark-date')
+        self.steps('original', 'closePhoto', 'complete')
+        self.find('补全记录')
+        self.assertFalse(any(n['id'] == 'mark-title' for n in self.dump()))
+        self.steps('undoComplete')
+        self.find('mark-title')
+        self.steps('complete', 'save')
+        self.find('counts')
+        rows = self.payload()['records']
+        self.assertEqual(len(rows), 36)
+        row = next(r for r in rows if r['id'] == 'p09')
+        self.assertEqual((row['date'], row['seat'], row['hall'], row['note'], row['price']),
+                         ('2026.07.18', '6排9座', '原有影厅', '保留备注', 68))
+        self.image('p09')
+        self.assertNotIn('TicketPhotos', self.read().decode())
+        self.steps('search', 'photos')
+        self.find('1 场')
+        self.steps('result-p09')
+        self.scroll(panel='detailScroll-p09')
+        self.steps('archivedTicket-p09', 'closePhoto', 'edit', 'removePhoto', 'cancel')
+        self.image('p09')
+        self.steps('edit', 'removePhoto', 'save')
+        self.find('details')
+        self.assertEqual(self.files(), [])
+        ui.event('keyEvent', 'Back')
+        self.find('没有符合条件的记录')
+
+    def test_centered_paper(self):
+        self.steps('emptyAdd')
+        self.album('camera')
+        self.find('月光邮局')
+        self.assertEqual(self.find('mark-title')['text'], '?')
+        self.steps('save')
+        self.find('counts')
+        row, = self.payload()['records']
+        self.assertEqual((row['title'], row['date'], row['seat']), ('月光邮局', '2026.10.08', '6排9座'))
+
+    def test_rotated_and_replace(self):
+        self.steps('emptyAdd')
+        self.album('turned')
+        self.find('月光邮局')
+        self.steps('save')
+        self.find('counts')
+        row, = self.payload()['records']
+        self.assertEqual((row['title'], row['date']), ('月光邮局', '2026.10.08'))
+        original = self.image(row['id'])
+        self.steps('film-' + row['id'], 'edit')
+        self.sample()
+        self.steps('scan-album')
+        self.find('已选择新原图')
+        self.find('月光邮局')
+        self.assertEqual(original, self.image(row['id']))
+        self.steps('save')
+        self.find('details')
+        self.assertNotEqual(original, self.image(row['id']))
+        self.assertEqual(self.payload()['records'], [row])
+        self.restart()
+        self.steps('more', '设置')
+        self.find('photos')
+        self.assertTrue(any(v['text'].startswith('1 张 · ') for v in self.dump()))
+        backup = self.backup()
+        self.assertEqual(backup['records'], [row])
+        self.assertNotIn('TicketPhotos', json.dumps(backup))
+
+    def test_photo_deletion_after_undo_window(self):
+        self.reset()
+        ui.shell('-b', ui.bundle, 'mkdir', '-p', photos)
+        for key in ('p01', 'p02'):
+            ui.hdc('file', 'send', '-b', ui.bundle, samples / 'month.jpg', photos + '/' + key + '.jpg')
+
+        def remove(key):
+            self.steps('film-' + key)
+            self.scroll(panel='detailScroll-' + key)
+            if not any(v['id'] == 'delete-' + key for v in self.dump()):
+                self.scroll(panel='detailScroll-' + key)
+            self.steps('delete-' + key, '删除')
+            self.find('undo')
+            self.assertIn(key + '.jpg', self.files())
+
+        remove('p01')
+        self.steps('undo')
+        self.find('film-p01')
+        self.assertCountEqual(self.files(), ['p01.jpg', 'p02.jpg'])
+        remove('p01')
+        self.steps('dismissUndo')
+        self.assertEqual(self.files(), ['p02.jpg'])
+        remove('p02')
+        until = time.monotonic() + 8
+        while self.files() and time.monotonic() < until:
+            time.sleep(.25)
+        self.assertEqual(self.files(), [])
+
+    def test_retry_and_learn(self):
+        self.steps('emptyAdd')
+        self.album()
+        self.put('fields.json', {'cinema': '南城影院'})
+        self.swipe_form(to_cinema=True)
+        self.steps('fill-cinema')
+        self.find('南城影院')
+        self.assertFalse(any(n['id'] == 'mark-cinema' for n in self.dump()))
+        self.put('TicketPhotos', b'block')
+        self.steps('save')
+        self.find('记录已保存')
+        saved = self.read()
+        row, = json.loads(saved)['records']
+        ui.shell('-b', ui.bundle, 'rm', photos)
+        self.steps('重试原图')
+        self.find('counts')
+        self.assertEqual(self.read(), saved)
+        self.assertEqual(self.files(), [row['id'] + '.jpg'])
+        self.image(row['id'])
+        self.restart()
+        self.steps('add')
+        self.album()
+        self.steps('cinemaChoice')
+        self.swipe_form(to_cinema=True)
+        self.find('示例影城（测试广场店）')
+        self.steps('cancel', 'add')
+        self.album()
+        self.find('cinemaChoice')
+
+    def test_skip_and_continue(self):
+        self.steps('emptyAdd')
+        self.album()
+        self.put('TicketPhotos', b'block')
+        self.swipe_form()
+        if not any(v['id'] == 'saveNext' for v in self.dump()):
+            self.swipe_form()
+        self.steps('saveNext', '跳过')
+        self.find('已添加《晚风吹过》，接着记下一张')
+        ui.shell('-b', ui.bundle, 'rm', photos)
+        self.assertFalse(any(n['id'] == 'original' for n in self.dump()))
+        self.album('turned')
+        self.steps('archive', 'save')
+        self.find('counts')
+        self.assertEqual(len(self.payload()['records']), 2)
+        self.steps('search')
+        self.find('filters')
+        self.assertFalse(any(n['id'] == 'photos' for n in self.dump()))
+
+    def cloud(self):
+        self.dav()
+        self.fields['visionModel'] = 'screen-vl'
+        self.put('fields.json', self.fields)
+        self.steps('emptyAdd', 'scanIntroSettings', 'visionMode云端 AI', 'provider', '自定义（OpenAI 兼容）',
+                   'fill-baseURL', 'fill-visionKey', 'fill-visionModel', 'panelDone')
+        self.find('scan-album')
+
+    def test_cloud_mask_and_archive(self):
+        self.cloud()
+        self.album(expected='AI 识别完成')
+        self.wait_events([('POST', 200)])
+        request, = self.server.tickets
+        self.assertEqual(request['model'], 'screen-vl')
+        image, text = request['messages'][0]['content']
+        self.assertIn('晚风吹过', text['text'])
+        self.assertIn('6排9座', text['text'])
+        mime, body = image['image_url']['url'].split(',', 1)
+        self.assertEqual(mime, 'data:image/jpeg;base64')
+        uploaded = self.base / 'upload.jpg'
+        uploaded.write_bytes(base64.b64decode(body))
+        self.pixels(uploaded, 'masked')
+        self.find('inspect')
+        self.find('mark-date')
+        self.steps('save')
+        self.find('counts')
+        row, = self.payload()['records']
+        self.assertEqual((row['title'], row['date'], row['seat']), ('晚风吹过', '2026.07.18', 'A3'))
+        self.assertIsNone(row['price'])
+        self.assertNotIn('sample-vision', self.read().decode())
+        self.image(row['id'])
+
+    def test_detection_and_cancel(self):
+        self.cloud()
+        marker = self.base / 'failure'
+        for kind in ('detect', 'bounds'):
+            marker.write_text(kind)
+            ui.hdc('file', 'send', '-b', ui.bundle, marker, cache + '/failure')
+            self.album()
+            self.find('票码遮盖失败，图片未上传')
+        self.assertEqual(self.server.tickets, [])
+        ui.shell('-b', ui.bundle, 'rm', cache + '/failure')
+        self.server.reject = 504
+        self.album()
+        self.find('云端未能完成识别，请检查网络后重试')
+        self.wait_events([('POST', 504)])
+        self.server.reject = 401
+        self.album()
+        self.find('识票 Key 无效，请检查识别设置')
+        self.wait_events([('POST', 401)])
+        self.server.reject = 0
+        self.server.reading.clear()
+        self.server.release.clear()
+        self.steps('rescan')
+        self.assertTrue(self.server.reading.wait(8))
+        self.steps('cancelScan')
+        self.server.release.set()
+        self.find('已取消识别，可手动填写或重识。')
+        self.steps('save')
+        self.find('counts')
+        row, = self.payload()['records']
+        self.assertEqual((row['title'], row['seat']), ('晚风吹过', '6排9座'))
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

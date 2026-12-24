@@ -1,0 +1,86 @@
+# HarmonyOS NEXT 开发与验证
+
+[返回项目首页](../README.md) · [共享核心](https://github.com/Cinema-Journal-App/cinema-journal-core)
+
+## 安装到模拟器
+
+按[构建说明](../README.md)配置工具链，启动一台手机模拟器。将 `OHOS_DEVICE` 替换为 `hdc list targets` 显示的目标地址。
+
+```sh
+scripts/build.sh --build-mode release
+hdc list targets
+export OHOS_DEVICE='127.0.0.1:15226'
+devecocli device app install --device "$OHOS_DEVICE" --replace \
+  "$PWD/entry/build/default/outputs/default/entry-default-unsigned.hap"
+hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.harmony -a EntryAbility
+```
+
+`scripts/prepare.py` 从共享核心复制接口声明、动态库和主题资源。首次用 IDE 打开前先执行一次完整构建。真机安装需在 DevEco Studio 中配置签名，详见[真机复测说明](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.7/harmony-device.md)。
+
+## 实现
+
+- `EntryAbility` 开启全屏布局。`model/WindowLayout.ets` 监听系统栏、挖孔、导航条和键盘的避让区，将像素换算为 vp。键盘弹出时，窗口缩至键盘上沿，表单停止额外预留手势区。首页、详情和地图铺满窗口，工具栏和浮动按钮单独避让。放映期间隐藏系统栏，回到片库后恢复主题配色和控件位置。
+- `entry/src/main/module.json5` 开启[系统沉浸光感](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/arkts-immersive-light-sense-enable/)。首页、详情和地图把操作按钮放在 `Navigation` 或 `NavDestination` 的[原生标题栏](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/arkts-immersive-light-sense-component-adaptation/)里。`components/Design.ets` 的 `TitleMaterial` 在 API 26 及以上、系统支持时使用 `ImmersiveMaterial`，其他设备沿用主题底色。开启「减少动态效果」后保留材质，关闭额外交互光效。
+- `entry/src/main/ets/pages/Index.ets` 管理导航、启动错误与跨日刷新。`model/Journal.ets` 管理编辑、详情范围和 6 秒撤销。`model/Library.ets` 在 TaskPool 调用 N-API，对快照执行读写、准备和提交。成功写入应用私有目录的 `snapshot.json` 后再更新界面。
+- `components/Home.ets` 和 `model/HomeFeed.ets` 按窗口宽度重组虚拟列表。`Hero` 负责当日推荐，`Poster`、`Ticket` 绘制封面、制式和票根。`Detail` 按当前场次 ID 恢复浏览位置，`Editor` 处理表单和重复提示。
+- `components/SearchPage.ets` 和首页共用 `TileLayout`，以 `Repeat` 按可见范围加载结果。`model/Discovery.ets` 通过 TaskPool 搜索和计算片名建议。点首页「部电影」打开 `Titles`，可预览、纠错和恢复忽略项。
+- `StatsPage` 按年翻页，`model/Statistics.ets` 在 TaskPool 调用 Rust 的 `computeStats`。`StatsCharts` 绘制趋势图、制式环图和观影日历。影院、二刷榜和具体日期都可下钻。
+- `ShareArt` 在离屏画布排版，`Share` 使用 Image Kit 输出 1200 像素宽的 PNG。预览、保存与 Share Kit 面板共用同一文件。由用户点系统 SaveButton 保存到图库。
+- `ScreeningPage` 仅在前台放映时计时、保持常亮。放映支持键盘和触摸。`TicketMotion` 从当前场次的可见位置做海报转场，减少动态效果后改为淡变。
+- `FilmSection` 显示影片资料和评分，点海报进入 `PosterChooser`。`FilmCatalog` 在应用缓存目录保留海报与资料。自动搜索最多并发 3 次，提交前对照最新片库保留手选结果。
+- 片库可离线编辑。`model/Accounts.ets` 用 [Asset Store Kit](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/asset-js-add) 分开存储同步配置、影片服务与各识票服务的 Key，`journal` 偏好保存非敏感设置和上次同步时间。`model/Transfer.ets` 通过 [DocumentViewPicker](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-file-picker) 选择文件，在 TaskPool 解析预览、合并或替换、写入备份。
+- 长按首页同步按钮进入设置，配置后轻点或下拉同步。`model/Sync.ets` 复用 `RemoteTransport`，网络请求期间允许编辑。`Journal` 串行合并本机改动，切账号时停止旧轮次。主模块声明 `ohos.permission.INTERNET`，无需共享存储权限。
+- 首页「家影院」进入 `components/Cinemas.ets`，可筛选、整理和批量修改。点「座城市」进入 `Footprints.ets`。`MapCanvas.ets` 绘制 Natural Earth 离线图和 Map Kit 街道图，`PlaceSearch.ets` 调用地点搜索。联网服务需为主应用[配置 Map Kit](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/map-config-agc)。未开通时仍可查看城市与影院、输入坐标、手动落点和同步，应用无需获取设备位置。
+- `EntryAbility` 从 `onCreate` 和 `onNewWant` 接收系统分享的单张图片，`TicketInbox` 在授权有效时复制到缓存。长按首页加号可选择相册或系统相机，粘贴通过 `PasteButton` 临时授权。
+- `TicketReader` 用 Scan Kit 定位票码，Core Vision Kit 串行识别文字，共享核心解析票面、校正名称并查找可补全的记录。`TicketForm` 持有草稿和核对状态。`TicketPhotos` 在 `filesDir/TicketPhotos` 留档，编辑时更换或移除原图随保存生效。
+
+## 屏幕与键盘复测
+
+使用 [36 场示例片库](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1/sample.json)，在主应用中分别切换浅色和深色。
+
+- 滚动海报墙，打开「更多」。标题栏图标在深浅海报上都应清晰。展开详情，放映再退出，状态栏和手势条恢复，场次保持不变。
+- 首页点「座城市」，横屏点北京标记。返回全部城市，把标记拖向标题栏。引线指向原位置，标记留在标题栏下方，仍能进入北京的影院列表。
+- 回到首页顶部，新增一条记录。用系统键盘输入片名和备注，保留键盘切换横竖屏。末尾按钮可滚到键盘上方，收起键盘后底部只保留一份手势区。取消录入，首页统计位于工具栏下方。切换年份后点「回到顶部」，统计行应回到同一位置。
+
+## 界面测试
+
+设置上面的 `OHOS_DEVICE` 后执行 `scripts/test-ui.sh`。10 项 UiTest 测试使用 `app.yingjian.harmony.uitest`，分别覆盖新增和连续录入、删除撤销、编辑翻页、布局持久化、校正数据保留、读取保护、写入重试、按月直达、跳年与布局定位，以及日期和票价的无障碍标签。设备使用中文界面，标签测试通过 `hidumper` 读取 ArkUI 窗口树。调试测试包用 ArkUI 的 `TextInputController` 输入片名，主应用保留系统输入法。
+
+`scripts/test-ui.sh --data` 运行备份、密钥和同步专项测试。每个用例重新安装独立的 `app.yingjian.harmony.data`，通过 hdc 转发到本机临时网盘。样本从该包的 filesDir 读写，在原生表单执行确认、保存、重新打开和同步。专项包的「另存样本」和「回读文件」可通过系统选择器与主应用交换文件。发布包只含正常的文件选择入口。
+
+`scripts/test-ui.sh --discovery` 验证组合搜索、长列表返回、范围内翻页和编辑、原图筛选、手动换图、过期缓存、错误 Key 复测与片名迁移。该命令复用 `.data` 专项包，影片和图片请求由 `scripts/DeviceFilms.ets` 读取[本机样本](https://github.com/Cinema-Journal-App/cinema-journal-core/tree/main/fixtures/discovery)。主应用使用 Remote Communication Kit。
+
+`scripts/test-ui.sh --review` 使用 `.data` 独立包验证年份切换、币种统计、趋势、制式、影院、二刷、按日下钻、六种分享图、长票、海报墙、键盘放映、前后台计时与常亮。测试需要能执行 `hidumper` 的设备。
+
+`scripts/test-ui.sh --cinemas` 复用 `.data` 测试包。覆盖院线与城市筛选、同城并入、批量改名与迁移、补填缺项、地图联动、离线落点、四城导出和接收 Android 密文后恢复自动匹配。该包使用固定地点候选和离线图。正式包的 Map Kit 和地点搜索另行复验。
+
+`scripts/test-ui.sh --tickets` 在独立的 `app.yingjian.harmony.tickets` 中测试补全、原图重试、别名、旋转、遮码、云端失败和取消。模拟器重放[样票与行框](https://github.com/Cinema-Journal-App/cinema-journal-core/tree/main/fixtures/tickets)，Scan Kit、图片解码、ArkUI 表单、文件读写和本机 HTTP 请求走实际实现。像素断言使用 macOS 的 Swift 和 ImageIO。该命令只重装识票专项包。
+
+## 性能采样
+
+在前述 `OHOS_DEVICE` 指定的模拟器上，执行
+
+```sh
+python3 scripts/measure.py --output build/measure.json
+```
+
+脚本构建、安装独立 Release 包 `app.yingjian.harmony.benchmark`，分别写入 1,000 与 5,000 场合成片库，结束后卸载。每档采集三次冷启动、两种布局各六次滑动、一次布局切换、五次组合搜索及一次 2026 年度长图。结果包含窗口相邻重绘间隔、布局 P95、耗时和进程 PSS。真机可用 `--hap` 指定已签名的测量包。
+
+要单独采集滚动明细，可用 `python3 scripts/test-project.py uitest --release` 编译。进入片库后连续滑动海报墙与横票。该包按滚动开始和停止记录窗口 `frameMetricsMeasured`，记录在测试包的 `files/scroll.txt`。`dt` 是相邻重绘的 VSYNC 间隔，`layout` 是布局耗时，单位为微秒。
+
+## 设备能力验证
+
+```sh
+for kind in probe sender; do
+  python3 scripts/test-project.py "$kind"
+  devecocli device app install --device "$OHOS_DEVICE" --replace \
+    "$PWD/build/$kind/entry/build/default/outputs/default/entry-default-unsigned.hap"
+done
+hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.harmony.sender -a EntryAbility
+```
+
+在「影见样票」分享合成图片，系统面板选「影见」。保持表单打开并再分享一次，完成或取消后自动接收下一张。可在样票应用复制图片，回到新增页点「粘贴」。单独验证底层能力时在系统面板选「影见验票」。分别确认首次接收和运行中再次接收，检查码框、文本和票面字段。联网后选择「查询北京影院」。Core Vision Kit 验证需要支持的真机，Map Kit 需为验证包完成服务开通和认证。
+
+核对相册文件时，在主应用中保存一张票，再到「影见样票」点「选回相册原图」。选中的图片会原样复制到样票应用的 `files/saved.png`，可用 hdc 取回，与主应用 `cache/Cards` 中对应的 PNG 直接比较。
+
+[P2.0 界面与交互](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p2.0/README.md) · [P1.7 双端内测](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.7/README.md) · [P1.6 统计、分享与放映](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.6/README.md) · [P1.5 影院与观影地图](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.5/README.md) · [P1.4 识票与原图留档](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.4/README.md) · [P1.3 查找与资料](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.3/README.md) · [P1.2 数据接入与四端互通](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.2/README.md) · [P1.1 离线片库与性能](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.1/README.md)

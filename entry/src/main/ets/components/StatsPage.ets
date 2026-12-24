@@ -1,0 +1,401 @@
+import { common } from '@kit.AbilityKit'
+import { Film, YearBlock, RecordOptions } from '../model/Library'
+import { Journal } from '../model/Journal'
+import { TileLayout } from '../model/HomeFeed'
+import { logos } from '../model/Logos'
+import { amount, changeLabel, CinemaRank, Comparison, FilmStatistics, period, Rewatch, Spend } from '../model/Statistics'
+import { accent, amber, Chevron, iconColor, ink, line, mono, muted, paper, serif, surface } from './Design'
+import { Poster } from './Poster'
+import { LibraryTile, UndoBar } from './Home'
+import { ToolHeader } from './DiscoveryParts'
+import { FormatChart, TrendChart, ViewingCalendar } from './StatsCharts'
+
+@Styles
+function statCard() {
+  .width('100%').borderRadius(18).backgroundColor(surface).border({ color: line, width: .7 }).padding({ left: 14, right: 14, top: 12, bottom: 12 })
+}
+
+@ComponentV2
+export struct StatsPage {
+  @Require @Param journal: Journal
+  @Local active: number = 0
+  @Local span: number = 0
+  @Local fontScale: number = 1
+  @Local spend: boolean = false
+  private tabs: Scroller = new Scroller()
+  private pager: SwiperController = new SwiperController()
+
+  @Computed
+  get years(): number[] {
+    return [0].concat(this.journal.library.sections.map((s: YearBlock): number => s.year))
+  }
+
+  @Monitor('journal.library')
+  reset(): void {
+    if (this.active >= this.years.length) { this.active = 0 }
+  }
+
+  private move(i: number): void {
+    this.active = i
+    this.tabs.scrollToIndex(i, !this.journal.reduced, ScrollAlign.CENTER)
+  }
+
+  build() {
+    NavDestination() {
+      Column() {
+        ToolHeader({ journal: this.journal, caption: '观影统计', reportYear: this.years[this.active] || this.years[1] || 0 })
+        Divider().color(line)
+        if (this.years.length > 1) {
+          List({ scroller: this.tabs, space: 8 }) {
+            Repeat<number>(this.years).each((tab: RepeatItem<number>) => {
+              ListItem() {
+                Text(tab.item ? tab.item + ' 年' : '全部年份').fontColor(this.active === tab.index ? '#211806' : ink)
+                  .fontSize(13).fontWeight(FontWeight.Medium).backgroundColor(this.active === tab.index ? amber : surface)
+                  .lineHeight(16).padding({ left: 13, right: 13, top: 6, bottom: 6 }).borderRadius(24).border({ color: line, width: .7 })
+                  .accessibilitySelected(this.active === tab.index).id('stats-' + tab.item)
+                  .onClick((): void => { this.pager.changeIndex(tab.index!, !this.journal.reduced) })
+              }
+            }).key((year: number): string => year.toString())
+          }.width('100%').constraintSize({ maxWidth: 1100 }).height(34 + this.fontScale * 16)
+          .listDirection(Axis.Horizontal).scrollBar(BarState.Off).contentStartOffset(16).contentEndOffset(16)
+          Divider().color(line)
+          Swiper(this.pager) {
+            Repeat<number>(this.years).each((page: RepeatItem<number>) => {
+              StatsBody({ journal: this.journal, year: page.item, wide: this.span >= 720 * this.fontScale,
+                fontScale: this.fontScale, spend: this.spend, changeMetric: (spend: boolean): void => { this.spend = spend } })
+            }).key((y: number): string => y.toString()).virtualScroll()
+          }.loop(false).index(this.active).cachedCount(1).indicator(false).duration(this.journal.reduced ? 0 : 300)
+          .width('100%').layoutWeight(1).id('statsPager').onChange((index: number): void => this.move(index))
+        } else {
+          Text('记下第一场电影后，这里会汇总你的场次、花费与偏好').padding(24).fontColor(muted)
+        }
+      }.width('100%').height('100%').padding(this.journal.insets.topAndSides).backgroundColor(paper).onAreaChange((old: Area, area: Area): void => {
+        this.span = Number(area.width)
+        this.fontScale = Math.max(1, (this.getUIContext().getHostContext() as common.UIAbilityContext).config.fontSizeScale ?? 1)
+      })
+    }.hideTitleBar(true)
+  }
+}
+
+@ComponentV2
+struct StatsBody {
+  @Require @Param journal: Journal
+  @Require @Param year: number
+  @Require @Param wide: boolean
+  @Require @Param fontScale: number
+  @Param spend: boolean = false
+  @Event changeMetric: (spend: boolean) => void = () => {}
+  @Local stats?: FilmStatistics
+  @Local error: boolean = false
+  private pending: number = 0
+  private scroller: Scroller = new Scroller()
+
+  aboutToAppear(): void { this.read() }
+  aboutToDisappear(): void { this.pending++ }
+
+  @Monitor('year', 'journal.library')
+  async read(): Promise<void> {
+    const key = ++this.pending
+    this.error = false
+    if (this.stats && (this.stats.selectedYear ?? 0) !== this.year) { this.stats = undefined }
+    try {
+      const report = await this.journal.statistics(this.year)
+      if (this.pending === key) { this.stats = report }
+    } catch {
+      if (this.pending === key) { this.error = true }
+    }
+  }
+
+  @Builder
+  trend() {
+    TrendChart({ points: this.year ? this.stats!.monthlyTrend : this.stats!.yearlyTrend,
+      caption: this.year ? this.year + ' 年各月趋势' : '每年观影趋势', spend: this.spend, fontScale: this.fontScale,
+      changeMetric: (s: boolean): void => this.changeMetric(s) })
+  }
+
+  @Builder
+  extra() {
+    if (!this.year) {
+      TrendChart({ points: this.stats!.monthlyTrend, caption: '月份分布（历年合计）', distribution: true, fontScale: this.fontScale })
+    }
+    if (this.stats!.rewatched.length) {
+      Column({ space: 12 }) {
+        Text('二刷榜').fontColor(ink).fontSize(15).fontWeight(FontWeight.Bold)
+        Repeat<Rewatch>(this.stats!.rewatched).each((film: RepeatItem<Rewatch>) => {
+          RewatchLine({ journal: this.journal, rank: film.item }).id('rewatch-' + film.index)
+            .onClick((): void => this.journal.visits(film.item.title, film.item.recordIDs))
+        }).key((r: Rewatch): string => r.title)
+      }.alignItems(HorizontalAlign.Start).statCard().id('rewatches')
+    }
+  }
+
+  @Builder
+  venues() {
+    Column({ space: 11 }) {
+      Row() {
+        Text('常去影院 TOP 10').fontColor(ink).fontSize(15).fontWeight(FontWeight.Bold).layoutWeight(1)
+        Row({ space: 5 }) {
+          Text('全部').fontSize(13).fontColor(accent)
+          Chevron({ tint: accent, side: 10 })
+        }.padding(7).id('allVenues')
+          .onClick((): void => this.journal.panel('cinemas'))
+      }.width('100%')
+      if (!this.stats!.topCinemas.length) { Text('暂未记录影院').fontColor(muted).fontSize(13) }
+      Repeat<CinemaRank>(this.stats!.topCinemas).each((r: RepeatItem<CinemaRank>) => {
+        RankLine({ rank: r.item, order: r.index!, maximum: this.stats!.topCinemas[0].count }).id('rank-' + r.index)
+          .onClick((): void => this.journal.cinema(r.item.region + '\n' + r.item.name.trim()))
+      }).key((v: CinemaRank): string => v.name)
+    }.alignItems(HorizontalAlign.Start).statCard()
+  }
+
+  build() {
+    Stack() {
+      if (this.error) {
+        Button('统计暂不可用，点此重试').backgroundColor(accent).onClick((): void => { this.read() })
+      } else if (!this.stats) {
+        LoadingProgress().color(accent).width(38).height(38)
+      } else {
+        Scroll(this.scroller) {
+          Column({ space: 13 }) {
+            StatsOverview({ journal: this.journal, stats: this.stats, wide: this.wide, fontScale: this.fontScale })
+            if (this.stats.yoy) { CompareYears({ comparison: this.stats.yoy }) }
+            if (this.wide) {
+              Row({ space: 14 }) {
+                Column() { this.trend() }.layoutWeight(1)
+                Column() { FormatChart({ stats: this.stats, fontScale: this.fontScale }) }.layoutWeight(1)
+              }.width('100%').alignItems(VerticalAlign.Top)
+              Row({ space: 14 }) {
+                Column() { this.venues() }.layoutWeight(1)
+                Column({ space: 13 }) { this.extra() }.layoutWeight(1)
+              }.width('100%').alignItems(VerticalAlign.Top)
+            } else {
+              this.trend()
+              FormatChart({ stats: this.stats, fontScale: this.fontScale })
+              this.venues()
+              this.extra()
+            }
+            if (this.year) { ViewingCalendar({ journal: this.journal, stats: this.stats, year: this.year,
+              reveal: (): void => this.scroller.scrollEdge(Edge.Bottom) }) }
+          }.width('100%').constraintSize({ maxWidth: 1100 }).padding({ left: 16, right: 16, top: 14, bottom: this.journal.insets.bottom + 44 })
+        }.width('100%').height('100%').scrollBar(BarState.Off).id('statsBody-' + this.year).align(Alignment.Top)
+      }
+    }.width('100%').height('100%')
+  }
+}
+
+@ComponentV2
+struct StatsOverview {
+  @Require @Param journal: Journal
+  @Require @Param stats: FilmStatistics
+  @Require @Param wide: boolean
+  @Require @Param fontScale: number
+
+  @Builder
+  metric(label: string, n: number, icon: Resource, slot: number) {
+    Column({ space: 5 }) {
+      Row({ space: 6 }) {
+        Image(icon).width(14).height(14).objectFit(ImageFit.Contain).colorFilter(iconColor(this.getUIContext(), accent))
+        Text(label).fontSize(12).lineHeight(15).fontColor(muted).layoutWeight(1)
+        if (slot === 2) { Chevron({ tint: accent, side: 10 }) }
+      }.width('100%')
+      Text(n.toString()).fontFamily(serif).fontSize(30).lineHeight(33).fontColor(ink).maxLines(1)
+    }.alignItems(HorizontalAlign.Start).statCard().layoutWeight(1).id('metric-' + slot)
+    .accessibilityGroup(true).accessibilityText(label + ' ' + n)
+    .onClick((): void => { if (slot === 2) { this.journal.panel('cinemas') } })
+  }
+
+  @Builder
+  firstPair() {
+    this.metric('观影场次', this.stats.totalScreenings, $r('app.media.action_ticket'), 0)
+    this.metric('不同影片', this.stats.uniqueFilms, $r('app.media.action_film'), 1)
+  }
+
+  @Builder
+  lastPair() {
+    this.metric('打卡影院', this.stats.uniqueCinemas, $r('app.media.action_cinema'), 2)
+    this.metric('打卡城市', this.stats.uniqueRegions, $r('app.media.action_pin'), 3)
+  }
+
+  build() {
+    Column({ space: 10 }) {
+      Row({ space: 10 }) {
+        this.firstPair()
+        if (this.wide) { this.lastPair() }
+      }.width('100%')
+      if (!this.wide) { Row({ space: 10 }) { this.lastPair() }.width('100%') }
+      Column({ space: 8 }) {
+        Row({ space: 6 }) {
+          Image($r('app.media.action_cost')).width(14).height(14).colorFilter(iconColor(this.getUIContext(), muted))
+          Text('累计花费与均价').fontColor(muted).fontSize(12).lineHeight(15).layoutWeight(1)
+          if (this.stats.spending.length > 1) { Text(this.stats.spending.length + ' 种币种').fontColor(muted).fontSize(11) }
+        }.width('100%')
+        if (!this.stats.spending.length) { Text('暂未记录票价').fontColor(muted).fontSize(13) }
+        Repeat<Spend>(this.stats.spending).each((item: RepeatItem<Spend>) => {
+          if (item.index !== 0) { Divider().color(line) }
+          CurrencyLine({ cost: item.item, primary: item.index === 0, options: this.journal.options })
+            .id('spend-' + item.item.currency)
+        }).key((c: Spend): string => c.currency)
+      }.alignItems(HorizontalAlign.Start).statCard()
+    }.width('100%')
+  }
+}
+
+@ComponentV2
+struct CurrencyLine {
+  @Require @Param cost: Spend
+  @Require @Param options: RecordOptions
+  @Param primary: boolean = false
+
+  build() {
+    Row({ space: 8 }) {
+      Flex({ direction: FlexDirection.Row, wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+        Text(amount(this.cost, this.options)).fontColor(ink).fontFamily(serif).fontSize(this.primary ? 26 : 20)
+          .lineHeight(this.primary ? 30 : 24).letterSpacing(-0.4).margin({ right: 10 }).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.cost.count + ' 场有票价').fontColor(muted).fontSize(11)
+      }.layoutWeight(1)
+      Column() {
+        Text('均价').fontSize(10).lineHeight(13).fontColor(muted)
+        Text(amount(this.cost, this.options, true)).fontSize(13).lineHeight(16).fontFamily(mono).fontWeight(FontWeight.Bold).fontColor(accent)
+      }.alignItems(HorizontalAlign.End)
+    }.width('100%')
+  }
+}
+
+@ComponentV2
+struct CompareYears {
+  @Require @Param comparison: Comparison
+
+  @Builder
+  delta(label: string, current: string, previous: string, change: string, sign: number) {
+    Column({ space: 5 }) {
+      Flex({ wrap: FlexWrap.Wrap }) {
+        Text(label + '  ').fontColor(muted).fontSize(12)
+        Text(current).fontFamily(mono).fontSize(14).fontWeight(FontWeight.Bold).fontColor(ink)
+      }
+      Flex({ wrap: FlexWrap.Wrap }) {
+        Text('去年 ' + previous + '  ').fontSize(11).fontColor(muted)
+        Text(change).fontSize(11).fontWeight(FontWeight.Bold).fontColor(sign > 0 ? '#09996D' : sign < 0 ? accent : muted)
+      }
+    }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+  }
+
+  build() {
+    Column({ space: 11 }) {
+      Text(period(this.comparison)).fontColor(muted).fontSize(12)
+      Row({ space: 14 }) {
+        this.delta('场次', this.comparison.count + ' 场', this.comparison.previousCount + ' 场',
+          changeLabel(this.comparison.countDelta, this.comparison.countPercent), this.comparison.countDelta)
+        if (this.comparison.previousCNYSpend > 0) {
+          Divider().vertical(true).height(36).color(line)
+          this.delta('人民币花费', '¥' + Math.round(this.comparison.cnySpend), '¥' + Math.round(this.comparison.previousCNYSpend),
+            changeLabel(this.comparison.spendDelta, this.comparison.spendPercent, '¥'), this.comparison.spendDelta)
+        }
+      }.width('100%')
+    }.alignItems(HorizontalAlign.Start).statCard().id('yoy')
+  }
+}
+
+@ComponentV2
+struct RankLine {
+  @Require @Param rank: CinemaRank
+  @Require @Param order: number
+  @Require @Param maximum: number
+
+  build() {
+    Row({ space: 9 }) {
+      Text((this.order + 1).toString().padStart(2, '0')).fontColor(this.order < 3 ? accent : muted)
+        .fontFamily(mono).fontSize(11)
+      if (this.rank.logo && logos.has(this.rank.logo)) {
+        Image(logos.get(this.rank.logo)!.source).objectFit(ImageFit.Contain).width(32).height(32).borderRadius(8).clip(true)
+      } else {
+        Text((this.rank.chain || this.rank.name).slice(0, 2)).fontSize(10).fontColor(Color.White)
+          .textAlign(TextAlign.Center).backgroundColor('#827E4A').width(32).height(32).borderRadius(8)
+      }
+      Column({ space: 5 }) {
+        Row({ space: 10 }) {
+          Column() {
+            Text(this.rank.name).fontSize(13).fontWeight(FontWeight.Medium).fontColor(ink)
+              .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+            if (this.rank.region) { Text(this.rank.region).fontSize(11).fontColor(muted) }
+          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+          Text(this.rank.count + ' 场').fontSize(12).fontColor(ink).fontFamily(mono)
+        }.width('100%')
+        Row() {
+          Row().width((this.rank.count * 100 / this.maximum) + '%').height(4).borderRadius(2)
+            .backgroundColor(this.order === 0 ? amber : muted)
+        }.height(4).width('100%').borderRadius(2).backgroundColor(line)
+      }.layoutWeight(1)
+    }.width('100%').padding({ top: 3, bottom: 3 }).accessibilityGroup(true)
+  }
+}
+
+@ComponentV2
+struct RewatchLine {
+  @Require @Param journal: Journal
+  @Require @Param rank: Rewatch
+
+  build() {
+    Row({ space: 12 }) {
+      if (this.journal.byId.has(this.rank.recordIDs[0])) {
+        Poster({ film: this.journal.byId.get(this.rank.recordIDs[0])!, posterWidth: 36, corner: 5, lift: 2, pixels: 154 })
+      }
+      Text(this.rank.title).fontSize(14).fontWeight(FontWeight.Medium).fontColor(ink).layoutWeight(1)
+      Text('×' + this.rank.count).fontColor(accent).fontFamily(mono).fontSize(14)
+      Chevron().opacity(.65)
+    }.width('100%').accessibilityGroup(true)
+  }
+}
+
+@ComponentV2
+export struct VisitsPage {
+  @Require @Param journal: Journal
+  @Local span: number = 0
+  @Local fontScale: number = 1
+
+  @Computed
+  get items(): Film[] {
+    return this.journal.visitIDs.filter((id: string): boolean => this.journal.byId.has(id))
+      .map((id: string): Film => this.journal.byId.get(id)!)
+  }
+
+  @Computed
+  get grid(): TileLayout { return new TileLayout(this.span, this.journal.tickets, this.fontScale) }
+
+  @Computed
+  get rows(): Film[][] {
+    const rows: Film[][] = []
+    const n = this.grid.columns
+    for (let i = 0; i < this.items.length; i += n) { rows.push(this.items.slice(i, i + n)) }
+    return rows
+  }
+
+  build() {
+    NavDestination() {
+      Stack() {
+        Column() {
+          ToolHeader({ journal: this.journal, caption: this.journal.visitGroup, layoutAction: true })
+          Text(this.items.length + ' 场').fontColor(muted).fontSize(12).padding(16).id('statsResultCount')
+          if (this.span > 0) {
+            List({ space: this.grid.gap }) {
+              Repeat<Film[]>(this.rows).each((row: RepeatItem<Film[]>) => {
+                ListItem() {
+                  Row({ space: this.grid.gap }) {
+                    Repeat<Film>(row.item).each((cell: RepeatItem<Film>) => {
+                      LibraryTile({ journal: this.journal, recordId: cell.item.record.id, grid: this.grid, scene: 'visits-' })
+                        .id('result-' + cell.item.record.id).onClick((): void => this.journal.open(cell.item, this.items, 'visits-'))
+                    }).key((film: Film): string => film.record.id)
+                  }.width('100%').alignItems(VerticalAlign.Top).padding({ left: 16, right: 16 })
+                }
+              }).key((items: Film[]): string => items[0].record.id).virtualScroll()
+            }.width('100%').layoutWeight(1).id('statsResults').contentEndOffset(this.journal.insets.bottom + 64)
+          }
+        }.width('100%').height('100%').alignItems(HorizontalAlign.Start)
+        if (this.journal.undoable) { UndoBar({ journal: this.journal, span: this.span }) }
+      }.width('100%').height('100%').padding(this.journal.insets.topAndSides).backgroundColor(paper)
+      .onAreaChange((old: Area, area: Area): void => {
+        this.span = Number(area.width)
+        this.fontScale = (this.getUIContext().getHostContext() as common.UIAbilityContext).config.fontSizeScale ?? 1
+      })
+    }.hideTitleBar(true)
+  }
+}

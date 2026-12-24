@@ -1,0 +1,65 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/AppIcon-Dark.png">
+    <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/AppIcon.png" width="76" alt="影见">
+  </picture>
+</p>
+<h1 align="center">影见 · Cinema Journal for HarmonyOS NEXT</h1>
+<p align="center"><em>A personal cinema journal built with ArkTS and ArkUI.</em></p>
+<p align="center">
+  <a href="https://github.com/Cinema-Journal-App">全平台</a> ·
+  <a href="https://github.com/Cinema-Journal-App/cinema-journal-core">共享核心</a> ·
+  <a href="docs/development.md">开发与测试</a> ·
+  <a href="https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.7/harmony-device.md">真机复测</a>
+</p>
+
+打开观影地图，选一座城市，找回在那里看过的电影。影见使用 ArkUI 原生界面，适配手机、折叠屏和平板。片库从空白开始，第一场只填片名也能保存。
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/harmony-ticket.png" width="29%" alt="场次与票根信息">
+  &nbsp;
+  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/harmony-screening.png" width="29%" alt="放映模式中的电影轮播">
+  &nbsp;
+  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/harmony-map.png" width="29%" alt="按城市查看观影地图">
+</p>
+<p align="center"><sub>场次详情　 /　 放映模式　 /　 观影地图</sub></p>
+
+- **收票**　从相册、相机、粘贴或系统分享接收图片。Scan Kit 定位票码，Core Vision Kit 识别文字，保存前可以逐项核对。
+- **回看**　浏览海报墙和票根，按年份、影院或城市查找场次。使用放映模式逐张回看，导出票根卡片和年度报告。
+- **同步**　离线管理片库，按需连接 WebDAV。用系统文件选择器导入导出，凭据交给 Asset Store Kit 保存。
+
+## 从源码构建
+
+最低支持 HarmonyOS 6.1.0（API 23），包名 `app.yingjian.harmony`。macOS 上准备 DevEco Studio、HarmonyOS SDK 26、DevEco CLI、Python 3 和 Rust stable。使用自定义安装路径时，将 `DEVECO_CLI_STUDIO_PATH` 设为 DevEco Studio 的 `.app` 路径。
+
+```sh
+git clone https://github.com/Cinema-Journal-App/cinema-journal-core.git yingjian-core
+git clone https://github.com/Cinema-Journal-App/cinema-journal-arkui.git yingjian-harmony
+cd yingjian-harmony
+studio="${DEVECO_CLI_STUDIO_PATH:-/Applications/DevEco-Studio.app}/Contents"
+export PATH="$studio/sdk/default/openharmony/toolchains:$studio/tools/ohpm/bin:$studio/tools/node/bin:$PATH"
+scripts/build.sh --build-mode release
+```
+
+产物为 `entry/build/default/outputs/default/entry-default-unsigned.hap`。模拟器可用未签名包，真机需要配置应用签名。首次构建会从同级目录 `yingjian-core` 生成两种 ABI 的动态库及 ArkTS 类型声明。修改 Rust 后，在核心仓库执行 `scripts/build-harmony.sh --build-only` 再构建本项目。
+
+## 从哪里读代码
+
+| 入口 | 负责内容 |
+| --- | --- |
+| [Index](entry/src/main/ets/pages/Index.ets) · [Journal](entry/src/main/ets/model/Journal.ets) | 页面栈、片库状态与跨日更新 |
+| [界面组件](entry/src/main/ets/components) | 海报墙、票根、观影统计、地图与放映 |
+| [Library](entry/src/main/ets/model/Library.ets) · [Sync](entry/src/main/ets/model/Sync.ets) | TaskPool 调用 Rust，读写快照与合并同步 |
+| [资源准备](scripts/prepare.py) · [界面测试](scripts/test-ui.sh) | 主题、图标、离线地图、N-API 绑定与测试包 |
+
+[开发与验证指南](docs/development.md)包含模拟器安装、界面测试、屏幕适配、键盘和性能采样。联网街道图与地点检索需要[配置 Map Kit](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/map-config-agc)，未配置时仍能浏览离线地图并手动校正影院。
+
+## 数据与隐私
+
+完整备份可能包含明文 TMDB 和 OMDb 密钥。票根原图只保存在本机。复现问题请优先使用[示例片库](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1/sample.json)，避免公开备份、票根和账号信息。
+
+## 素材与许可
+
+离线地图使用 [Natural Earth](https://www.naturalearthdata.com/) 数据，在线地图由系统服务提供。影见图标、院线与制式标志、影片海报和服务商商标归各自权利人所有。详见[素材与许可说明](https://github.com/Cinema-Journal-App/.github/blob/main/ASSETS.md)。
+
+本仓库未附通用代码许可证。第三方依赖遵循各自的许可。
