@@ -17,9 +17,9 @@ export struct DetailActions {
   @Builder
   tool(symbolImage: Resource, label: string, tag: string, action: () => void) {
     Button({ type: ButtonType.Circle }) {
-      Image(symbolImage).width(23).height(23).objectFit(ImageFit.Contain)
+      Image(symbolImage).width(22).height(22).objectFit(ImageFit.Contain)
         .colorFilter(iconColor(this.getUIContext(), ink))
-    }.width(48).height(48).backgroundColor(Color.Transparent)
+    }.width(44).height(44).backgroundColor(Color.Transparent)
     .id(tag).accessibilityText(label).onClick(action)
   }
 
@@ -27,7 +27,7 @@ export struct DetailActions {
     Row({ space: 10 }) {
       Row() {
         this.tool($r('app.media.action_back'), '返回', 'back', this.goBack)
-      }.backgroundColor(this.tint()).border({ color: line, width: 0.8, radius: 26 })
+      }.width(44).height(44).backgroundColor(this.tint()).border({ color: line, width: 0.8, radius: 22 })
       .shadow({ radius: 7, color: '#13000000', offsetY: 2 }).attributeModifier(new TitleMaterial(this.reduced))
       Row() {
         if (this.total > 0) {

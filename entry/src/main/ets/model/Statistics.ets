@@ -91,9 +91,14 @@ export async function statistics(input: string, library: Library, year: number):
   } catch {
     throw new Error('无法读取观影统计')
   }
+  // 一次遍历建立首个匹配影院的品牌索引，避免榜单逐项线性扫描片库。
+  const firstLogo = new Map<string, string | undefined>()
+  for (const film of library.items) {
+    const key = film.record.cinema + '\n' + film.record.region.trim()
+    if (!firstLogo.has(key)) { firstLogo.set(key, film.print.chainLogo ?? undefined) }
+  }
   result.topCinemas.forEach((rank: CinemaRank): void => {
-    rank.logo = library.items.find((f: Film): boolean =>
-      f.record.cinema === rank.name && f.record.region.trim() === rank.region)?.print.chainLogo ?? undefined
+    rank.logo = firstLogo.get(rank.name + '\n' + rank.region)
   })
   return result
 }

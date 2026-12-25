@@ -151,11 +151,25 @@ elif kind == 'benchmark':
     instrument('model/Journal', [
         ('await this.publish(0)\n      this.matchMissing()', 'await this.publish(0)\n      bench.ready()\n      this.matchMissing()'),
         ('this.tickets = !this.tickets', "bench.start('toggle')\n    this.tickets = !this.tickets\n    bench.ready()"),
-        ('this.shareID = id', "bench.start('annual')\n    this.shareID = id")])
+        ('this.shareID = id', "bench.start('annual')\n    this.shareID = id"),
+        ('    this.detailSession++\n', "    bench.start('detailOpen')\n    this.detailSession++\n"),
+        ('    this.push(name)\n  }', "    if (name === 'stats') { bench.start('statsOpen') }\n    this.push(name)\n  }")])
+    instrument('components/StatsPage', [
+        ('      if (this.pending === key) { this.stats = report }',
+         '      if (this.pending === key) { this.stats = report; bench.ready(\'statsOpen\') }')])
+    instrument('components/Detail', [
+        ('  private finishEntry(): void {', "  private finishEntry(): void {\n    bench.finish('detailOpen')"),
+        ('  private requestDismiss(): void {', "  private requestDismiss(): void {\n    bench.start('detailBack')"),
+        ('    this.releaseHidden()\n    this.journal.routes.pop(false)\n  }',
+         "    this.releaseHidden()\n    this.journal.routes.pop(false)\n    bench.ready()\n  }"),
+        ("  private onPagePanEnd(velocityX: number): void {\n    if (this.gestureLock !== 'swipe') { return }",
+         "  private onPagePanEnd(velocityX: number): void {\n    if (this.gestureLock !== 'swipe') { return }\n    bench.start('quickPage')"),
+        ('        this.motion.pagePos = this.pageTo\n        this.pageAnimActive = false',
+         '        this.motion.pagePos = this.pageTo\n        this.pageAnimActive = false\n        bench.finish(\'quickPage\')')])
     instrument('components/Home', [
         ('(): void => this.showRail()', "(): void => { bench.start(this.journal.tickets ? 'tickets' : 'posters'); this.showRail() }"),
-        ('(): void => this.fadeRail()', '(): void => { bench.finish(); this.fadeRail() }')])
-    instrument('components/SharePreview', [('this.preview = file', 'this.preview = file; bench.finish()')])
+        ('(): void => this.fadeRail()', '(): void => { bench.finish(this.journal.tickets ? \'tickets\' : \'posters\'); this.fadeRail() }')])
+    instrument('components/SharePreview', [('this.preview = file', 'this.preview = file; bench.finish(\'annual\')')])
     instrument('components/SearchPage', [
         ("this.getUIContext().getFocusController().requestFocus('query')",
          'setTimeout((): void => { this.measureQuery() }, 500)'),

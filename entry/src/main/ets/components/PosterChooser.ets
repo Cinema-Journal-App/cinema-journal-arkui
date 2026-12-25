@@ -6,6 +6,7 @@ import { Journal } from '../model/Journal'
 import { accent, EmptyState, ink, line, mono, muted, onAccent, paper, surface } from './Design'
 import { QueryField, ToolHeader } from './DiscoveryParts'
 import { CoverImage } from './Poster'
+import { RouteMotion, motionFor } from '../model/RouteMotion'
 
 @ComponentV2
 export struct PosterChooser {
@@ -17,6 +18,7 @@ export struct PosterChooser {
   private generation: number = 0
   private title: string = ''
   private scroller: Scroller = new Scroller()
+  private routeM: RouteMotion = new RouteMotion()
 
   @Computed
   get movie(): Film | undefined {
@@ -145,6 +147,14 @@ export struct PosterChooser {
         }.width('100%').height('100%').backgroundColor(paper)
       }
     }.hideTitleBar(true).mode(this.journal.largeWindow ? NavDestinationMode.DIALOG : NavDestinationMode.STANDARD)
-    .onBackPressed((): boolean => this.journal.busy)
+    .onBackPressed((): boolean => false)
+    .onReady((ctx: NavDestinationContext): void => {
+      this.routeM = motionFor(ctx.navDestinationId ?? '')
+    })
+    .translate({ x: this.routeM.dx, y: this.routeM.dy })
+    .brightness(1 - 0.16 * this.routeM.dim)
+    .shadow(this.routeM.shadow > 0.001
+      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
+      : { radius: 0, color: Color.Transparent })
   }
 }

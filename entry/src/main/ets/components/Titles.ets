@@ -4,6 +4,7 @@ import { TitleDesk, TitleChange, TitleSummary, TitleFix, TitleReview } from '../
 import { accent, EmptyState, iconColor, ink, line, muted, onAccent, paper, surface } from './Design'
 import { QueryField, ToolHeader } from './DiscoveryParts'
 import { Poster } from './Poster'
+import { RouteMotion, motionFor } from '../model/RouteMotion'
 
 @Styles
 function titleCard() {
@@ -109,6 +110,7 @@ export struct Titles {
   @Local report?: TitleDesk
   private request: number = 0
   private timer: number = -1
+  private routeM: RouteMotion = new RouteMotion()
 
   @Computed
   get ignored(): Set<string> {
@@ -235,7 +237,15 @@ export struct Titles {
         .contentStartOffset(17).contentEndOffset(this.journal.insets.bottom + 60).id('titleList').scrollBar(BarState.Off)
         .onScrollStart((): void => this.getUIContext().getFocusController().clearFocus())
       }.width('100%').height('100%').padding(this.journal.insets.topAndSides).backgroundColor(paper)
-    }.hideTitleBar(true).onBackPressed((): boolean => this.journal.busy)
+    }.hideTitleBar(true).onBackPressed((): boolean => false)
+    .onReady((ctx: NavDestinationContext): void => {
+      this.routeM = motionFor(ctx.navDestinationId ?? '')
+    })
+    .translate({ x: this.routeM.dx, y: this.routeM.dy })
+    .brightness(1 - 0.16 * this.routeM.dim)
+    .shadow(this.routeM.shadow > 0.001
+      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
+      : { radius: 0, color: Color.Transparent })
   }
 }
 
@@ -245,6 +255,7 @@ export struct TitleRename {
   @Local target: string = ''
   @Local change?: TitleChange
   private generation: number = 0
+  private routeM: RouteMotion = new RouteMotion()
 
   aboutToAppear(): void { this.preview(this.journal.titleTarget) }
 
@@ -301,6 +312,14 @@ export struct TitleRename {
           }.width('100%').constraintSize({ maxWidth: 650 }).padding({ top: 22, bottom: this.journal.insets.bottom + 54 })
         }.width('100%').layoutWeight(1).align(Alignment.Top)
       }.backgroundColor(paper).width('100%').height('100%').padding(this.journal.insets.topAndSides)
-    }.hideTitleBar(true).onBackPressed((): boolean => this.journal.busy)
+    }.hideTitleBar(true).onBackPressed((): boolean => false)
+    .onReady((ctx: NavDestinationContext): void => {
+      this.routeM = motionFor(ctx.navDestinationId ?? '')
+    })
+    .translate({ x: this.routeM.dx, y: this.routeM.dy })
+    .brightness(1 - 0.16 * this.routeM.dim)
+    .shadow(this.routeM.shadow > 0.001
+      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
+      : { radius: 0, color: Color.Transparent })
   }
 }

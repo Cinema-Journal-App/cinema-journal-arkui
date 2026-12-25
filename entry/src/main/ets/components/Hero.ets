@@ -59,7 +59,7 @@ struct Cover {
     }.linearGradient({ angle: 140, colors: [[this.film.topColor, 0], [this.film.bottomColor, 1]] })
     .width('100%').height('100%').clip(true).id('featured-' + this.film.record.id)
     .accessibilityGroup(true).accessibilityText(this.slide.caption + '，' + spokenSummary(this.film))
-    .onClick((): void => { this.journal.open(this.film, undefined, 'hero-') })
+    .onClick((): void => { this.journal.open(this.film, undefined, 'hero-', 'home') })
   }
 }
 
@@ -72,13 +72,36 @@ export struct Hero {
   @Local current: number = 0
   @Local pressing: boolean = false
   @Local visible: boolean = true
+  @Local holdIndex: number = -1
   private carousel: SwiperController = new SwiperController()
   @Local elapsed: number = 0
 
   @Computed
+  get covered(): boolean {
+    return !this.journal.foreground || !this.visible || this.journal.overlayCover ||
+      !!this.journal.activeRoute || this.journal.pages.length > 0 || this.journal.reading
+  }
+
+  @Computed
   get advancing(): boolean {
-    return this.journal.library.featured.length > 1 && !this.journal.reduced && !this.journal.reading &&
-      !this.pressing && this.visible && this.journal.foreground && !this.journal.pages.length
+    return this.journal.library.featured.length > 1 && !this.journal.motionReduced && !this.journal.reading &&
+      !this.pressing && this.visible && this.journal.foreground && !this.journal.pages.length &&
+      !this.journal.overlayCover && !this.journal.activeRoute
+  }
+
+  @Monitor('covered')
+  holdOnCover(): void {
+    if (this.covered) {
+      if (this.holdIndex < 0) { this.holdIndex = this.current }
+      return
+    }
+    if (this.holdIndex >= 0) {
+      const count = this.journal.library.featured.length
+      const target = count > 0 ? Math.min(this.holdIndex, count - 1) : 0
+      this.holdIndex = -1
+      if (target !== this.current) { this.carousel.changeIndex(target, !this.journal.motionReduced) }
+      else { this.updateTimer() }
+    }
   }
 
   @Monitor('advancing', 'current')
@@ -91,6 +114,7 @@ export struct Hero {
 
   @Monitor('journal.seed')
   restart(): void {
+    this.holdIndex = -1
     this.current = 0
     this.carousel.changeIndex(0, false)
     this.updateTimer()
@@ -125,7 +149,7 @@ export struct Hero {
               }.width(slide.index === this.current ? 33 : 15).height(28)
                 .accessibilityText('推荐' + (slide.index! + 1) + '，' + slide.item.caption)
                 .accessibilitySelected(slide.index === this.current)
-                .onClick((): void => { this.carousel.changeIndex(slide.index!, !this.journal.reduced) })
+                .onClick((): void => { this.carousel.changeIndex(slide.index!, !this.journal.motionReduced) })
             }).key((item: Feature): string => item.id)
           if (this.journal.library.canShuffle) {
             Divider().vertical(true).color('#60FFFFFF').height(11).margin({ left: 3 })

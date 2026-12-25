@@ -60,7 +60,7 @@ export class HomeFeed extends TileLayout {
       for (let i = section.start; i < end; i += this.columns) {
         const row = this.rows.length + 1
         const films = data.items.slice(i, Math.min(i + this.columns, end))
-        this.rows.push({ key: 'row-' + films[0].record.id, section: section, ids: films.map(film => film.record.id), first: i === section.start })
+        this.rows.push({ key: (tickets ? 't-' : 'w-') + this.columns + '-' + films[0].record.id, section: section, ids: films.map(film => film.record.id), first: i === section.start })
         for (const film of films) {
           this.index.set(film.record.id, row)
           if (film.month > 0 && film.month <= 12 && !months.has(film.month)) {

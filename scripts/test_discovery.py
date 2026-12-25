@@ -10,6 +10,45 @@ cache = ui.directory.removesuffix('files') + 'cache'
 
 
 class Discovery(DataCase):
+    def reveal_filter_chip(self, nid):
+        """横向筛选 Scroll 右侧 chip 先横滑完整露出再点；只改内容偏移，不改 filters 外框与筛选条件。"""
+        import re as _re
+        def rect(v):
+            return [int(x) for x in _re.findall(r'-?\d+', v['bounds'])[:4]]
+        for _ in range(10):
+            vs = self.dump()
+            fb = next((v for v in vs if v['id'] == 'filters'), None)
+            if fb is None:
+                return
+            b = rect(fb)
+            left_edge, right_edge = max(b[0], 0), min(b[2], 1280)
+            node = next((v for v in vs if v['id'] == nid), None)
+            if node is not None:
+                nb = rect(node)
+                if nb[0] >= left_edge and nb[2] <= right_edge and nb[2] - nb[0] > 20:
+                    return
+            cy = (b[1] + b[3]) // 2
+            if node is not None and rect(node)[0] < left_edge:
+                ui.event('swipe', int(b[0] + (b[2] - b[0]) * 0.14), cy, int(b[0] + (b[2] - b[0]) * 0.86), cy, 1600)
+            else:
+                ui.event('swipe', int(b[0] + (b[2] - b[0]) * 0.86), cy, int(b[0] + (b[2] - b[0]) * 0.18), cy, 1600)
+            time.sleep(0.35)
+
+    def tap(self, key):
+        if isinstance(key, str) and key.startswith('filter-'):
+            import re as _re
+            vs = self.dump()
+            fb = next((v for v in vs if v['id'] == 'filters'), None)
+            node = next((v for v in vs if v.get('id') == key), None)
+            fully = False
+            if fb is not None and node is not None:
+                fb_b = [int(x) for x in _re.findall(r'-?\d+', fb['bounds'])[:4]]
+                nb = [int(x) for x in _re.findall(r'-?\d+', node['bounds'])[:4]]
+                fully = nb[0] >= fb_b[0] and nb[2] <= min(fb_b[2], 1280)
+            if fb is not None and not fully:
+                self.reveal_filter_chip(key)
+        return super().tap(key)
+
     def has_file(self, path, limit=8):
         until = time.monotonic() + limit
         while time.monotonic() < until:
@@ -58,6 +97,35 @@ class Discovery(DataCase):
         self.find('suggest-北京')
         self.steps('toolBack')
         self.find('No.')
+
+    def test_filter_change_exit_keeps_search_anchor(self):
+        self.reset()
+        self.put('fields.json', dict(query='北京 万达'))
+        self.steps('search', 'suggest-北京')
+        self.find('14 场')
+        self.steps('filter-地区', '全部城市', 'fill-query')
+        self.find('9 场')
+        self.steps('filter-年份', '2026 年')
+        self.find('4 场')
+        card = next(v for v in self.dump() if v['id'].startswith('result-'))
+        ui.event('click', *ui.center(card))
+        self.find('pageNumber')
+        time.sleep(0.7)
+        self.swipe(self.find('details'), 'left')
+        time.sleep(0.5)
+        self.steps('back')
+        until = time.monotonic() + 6
+        while time.monotonic() < until:
+            if not any(v['id'] == 'detailStage' for v in self.dump()):
+                break
+            time.sleep(0.12)
+        self.assertFalse(any(v['id'] == 'detailStage' for v in self.dump()), '筛选来源详情退出后未关闭')
+        self.find('4 场')
+        self.find('2026 年')
+        self.assertEqual(self.find('query')['text'], '北京 万达')
+        for v in self.dump():
+            if v['id'].startswith('result-'):
+                self.assertGreater(float(v.get('opacity', '1')), 0.95, '退出后搜索结果卡被残留隐藏')
 
     def test_empty_to_format_and_scroll_back(self):
         self.reset()

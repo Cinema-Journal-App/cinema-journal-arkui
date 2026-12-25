@@ -7,8 +7,10 @@ import { amount, changeLabel, CinemaRank, Comparison, FilmStatistics, period, Re
 import { accent, amber, Chevron, iconColor, ink, line, mono, muted, paper, serif, surface } from './Design'
 import { Poster } from './Poster'
 import { LibraryTile, UndoBar } from './Home'
+import { minimalRevealScroll } from './TicketMotion'
 import { ToolHeader } from './DiscoveryParts'
 import { FormatChart, TrendChart, ViewingCalendar } from './StatsCharts'
+import { RouteMotion, motionFor } from '../model/RouteMotion'
 
 @Styles
 function statCard() {
@@ -24,6 +26,7 @@ export struct StatsPage {
   @Local spend: boolean = false
   private tabs: Scroller = new Scroller()
   private pager: SwiperController = new SwiperController()
+  private routeM: RouteMotion = new RouteMotion()
 
   @Computed
   get years(): number[] {
@@ -37,7 +40,7 @@ export struct StatsPage {
 
   private move(i: number): void {
     this.active = i
-    this.tabs.scrollToIndex(i, !this.journal.reduced, ScrollAlign.CENTER)
+    this.tabs.scrollToIndex(i, !this.journal.motionReduced, ScrollAlign.CENTER)
   }
 
   build() {
@@ -53,7 +56,7 @@ export struct StatsPage {
                   .fontSize(13).fontWeight(FontWeight.Medium).backgroundColor(this.active === tab.index ? amber : surface)
                   .lineHeight(16).padding({ left: 13, right: 13, top: 6, bottom: 6 }).borderRadius(24).border({ color: line, width: .7 })
                   .accessibilitySelected(this.active === tab.index).id('stats-' + tab.item)
-                  .onClick((): void => { this.pager.changeIndex(tab.index!, !this.journal.reduced) })
+                  .onClick((): void => { this.pager.changeIndex(tab.index!, !this.journal.motionReduced) })
               }
             }).key((year: number): string => year.toString())
           }.width('100%').constraintSize({ maxWidth: 1100 }).height(34 + this.fontScale * 16)
@@ -64,7 +67,7 @@ export struct StatsPage {
               StatsBody({ journal: this.journal, year: page.item, wide: this.span >= 720 * this.fontScale,
                 fontScale: this.fontScale, spend: this.spend, changeMetric: (spend: boolean): void => { this.spend = spend } })
             }).key((y: number): string => y.toString()).virtualScroll()
-          }.loop(false).index(this.active).cachedCount(1).indicator(false).duration(this.journal.reduced ? 0 : 300)
+          }.loop(false).index(this.active).cachedCount(1).indicator(false).duration(this.journal.motionReduced ? 0 : 300)
           .width('100%').layoutWeight(1).id('statsPager').onChange((index: number): void => this.move(index))
         } else {
           Text('记下第一场电影后，这里会汇总你的场次、花费与偏好').padding(24).fontColor(muted)
@@ -74,6 +77,14 @@ export struct StatsPage {
         this.fontScale = Math.max(1, (this.getUIContext().getHostContext() as common.UIAbilityContext).config.fontSizeScale ?? 1)
       })
     }.hideTitleBar(true)
+    .onReady((ctx: NavDestinationContext): void => {
+      this.routeM = motionFor(ctx.navDestinationId ?? '')
+    })
+    .translate({ x: this.routeM.dx, y: this.routeM.dy })
+    .brightness(1 - 0.16 * this.routeM.dim)
+    .shadow(this.routeM.shadow > 0.001
+      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
+      : { radius: 0, color: Color.Transparent })
   }
 }
 
@@ -97,6 +108,11 @@ struct StatsBody {
   async read(): Promise<void> {
     const key = ++this.pending
     this.error = false
+    const cached = this.journal.peekStatistics(this.year)
+    if (cached) {
+      this.stats = cached
+      return
+    }
     if (this.stats && (this.stats.selectedYear ?? 0) !== this.year) { this.stats = undefined }
     try {
       const report = await this.journal.statistics(this.year)
@@ -351,6 +367,8 @@ export struct VisitsPage {
   @Require @Param journal: Journal
   @Local span: number = 0
   @Local fontScale: number = 1
+  private scroller: Scroller = new Scroller()
+  private routeM: RouteMotion = new RouteMotion()
 
   @Computed
   get items(): Film[] {
@@ -369,6 +387,20 @@ export struct VisitsPage {
     return rows
   }
 
+  aboutToAppear(): void {
+    this.journal.registerReveal('visits', this.revealSource)
+  }
+
+  aboutToDisappear(): void {
+    this.journal.unregisterReveal('visits', this.revealSource)
+  }
+
+  private revealSource = (id: string): boolean => {
+    const rowIdx = this.rows.findIndex((row: Film[]): boolean => row.some((f: Film): boolean => f.record.id === id))
+    if (rowIdx < 0) { return false }
+    return minimalRevealScroll(this.getUIContext(), this.scroller, 'visits-' + id, 'statsResults')
+  }
+
   build() {
     NavDestination() {
       Stack() {
@@ -376,13 +408,13 @@ export struct VisitsPage {
           ToolHeader({ journal: this.journal, caption: this.journal.visitGroup, layoutAction: true })
           Text(this.items.length + ' 场').fontColor(muted).fontSize(12).padding(16).id('statsResultCount')
           if (this.span > 0) {
-            List({ space: this.grid.gap }) {
+            List({ scroller: this.scroller, space: this.grid.gap }) {
               Repeat<Film[]>(this.rows).each((row: RepeatItem<Film[]>) => {
                 ListItem() {
                   Row({ space: this.grid.gap }) {
                     Repeat<Film>(row.item).each((cell: RepeatItem<Film>) => {
                       LibraryTile({ journal: this.journal, recordId: cell.item.record.id, grid: this.grid, scene: 'visits-' })
-                        .id('result-' + cell.item.record.id).onClick((): void => this.journal.open(cell.item, this.items, 'visits-'))
+                        .id('result-' + cell.item.record.id).onClick((): void => this.journal.open(cell.item, this.items, 'visits-', 'visits'))
                     }).key((film: Film): string => film.record.id)
                   }.width('100%').alignItems(VerticalAlign.Top).padding({ left: 16, right: 16 })
                 }
@@ -397,5 +429,13 @@ export struct VisitsPage {
         this.fontScale = (this.getUIContext().getHostContext() as common.UIAbilityContext).config.fontSizeScale ?? 1
       })
     }.hideTitleBar(true)
+    .onReady((ctx: NavDestinationContext): void => {
+      this.routeM = motionFor(ctx.navDestinationId ?? '')
+    })
+    .translate({ x: this.routeM.dx, y: this.routeM.dy })
+    .brightness(1 - 0.16 * this.routeM.dim)
+    .shadow(this.routeM.shadow > 0.001
+      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
+      : { radius: 0, color: Color.Transparent })
   }
 }

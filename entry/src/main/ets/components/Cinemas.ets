@@ -4,12 +4,14 @@ import { Film, spokenSummary } from '../model/Library'
 import { logos } from '../model/Logos'
 import { CinemaEdit, CinemaPreview, Footprint, Frequency, Proposal, SoundMark, Venue, VenueDesk, VenueFilter,
   VenueGroup, VenueTask } from '../model/Venues'
-import { accent, amber, Chevron, EmptyState, floatingTitle, iconColor, ink, line, mono, muted, onAccent, paper, serif, SmallLabel, surface, themeColor, TitleMaterial } from './Design'
+import { accent, amber, Chevron, EmptyState, floatingTitle, iconColor, ink, keyboardOpen, line, mono, muted, onAccent, paper, serif, SmallLabel, surface, themeColor, TitleMaterial } from './Design'
+import { RouteMotion, motionFor } from '../model/RouteMotion'
 import { Poster, PosterTile, PrintBadge } from './Poster'
 import { QueryField, ToolHeader } from './DiscoveryParts'
 import { SettingField } from './PanelParts'
 import { Footprints, LocationPage } from './Footprints'
 import { mapTitleHeight } from './MapCanvas'
+import { minimalRevealScroll } from './TicketMotion'
 import { VenueMark } from './VenueMark'
 
 @ComponentV2
@@ -23,6 +25,8 @@ export struct VenuePage {
   @Local private full: boolean = false
   @Local private fitMap: number = 0
   private request: number = 0
+  private routeM: RouteMotion = new RouteMotion()
+  private localBack?: () => boolean = undefined
 
   aboutToAppear(): void { this.refresh() }
   aboutToDisappear(): void { this.request++ }
@@ -54,17 +58,22 @@ export struct VenuePage {
   get current(): Venue | undefined { return this.byKey.get(this.journal.selectedCinema) }
 
   private mapBack(): boolean {
+    if (keyboardOpen(this.getUIContext())) {
+      this.getUIContext().getFocusController().clearFocus()
+      return true
+    }
+    if (this.localBack && this.localBack()) { return true }
     if (this.full) { this.full = false; return true }
     if (this.city) { this.city = ''; return true }
-    return this.journal.busy
+    return false
   }
 
   @Builder
   mapButton(symbol: Resource, tag: string, caption: string, act: () => void) {
     Row() {
       SymbolGlyph(symbol).fontSize(20).fontColor([ink]).accessibilityLevel('no')
-    }.width(42).height(42).justifyContent(FlexAlign.Center).backgroundColor(surface).borderRadius(22)
-    .attributeModifier(new TitleMaterial(this.journal.reduced, $r('app.color.map_tint'))).id(tag).accessibilityText(caption).onClick(act)
+    }.width(44).height(44).justifyContent(FlexAlign.Center).backgroundColor(surface).borderRadius(22)
+    .attributeModifier(new TitleMaterial(this.journal.motionReduced, $r('app.color.map_tint'))).id(tag).accessibilityText(caption).onClick(act)
   }
 
   @Builder
@@ -80,7 +89,7 @@ export struct VenuePage {
             Text(this.city).fontSize(15).fontColor(ink).fontWeight(FontWeight.Bold)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               .padding({ left: 16, right: 16, top: 9, bottom: 9 }).borderRadius(22)
-              .backgroundColor(surface).attributeModifier(new TitleMaterial(this.journal.reduced, $r('app.color.map_tint'))).id('cityCaption')
+              .backgroundColor(surface).attributeModifier(new TitleMaterial(this.journal.motionReduced, $r('app.color.map_tint'))).id('cityCaption')
               .onClick((): void => { this.fitMap++ })
           }
         }.layoutWeight(1).justifyContent(FlexAlign.Center)
@@ -89,7 +98,7 @@ export struct VenuePage {
         if (!this.city) {
           this.mapButton($r('sys.symbol.arrow_clockwise'), 'fitMap', '显示全部城市', (): void => { this.fitMap++ })
         }
-      }.height(mapTitleHeight).width('100%').padding({ left: 10, right: 10 })
+      }.height(mapTitleHeight).width('100%').padding({ left: 14, right: 14 })
     }.padding(this.journal.insets.topAndSides).width('100%')
   }
 
@@ -100,14 +109,17 @@ export struct VenuePage {
           LoadingProgress().width(32).height(32).color(accent).margin({ top: 60 })
         } else if (this.page === 'cinemas') {
           CinemaOverview({ journal: this.journal, desk: this.desk, byKey: this.byKey, proposals: this.pending,
-            filter: this.filter, update: (f: VenueFilter): void => { this.filter = f; this.refresh() } })
+            filter: this.filter, update: (f: VenueFilter): void => { this.filter = f; this.refresh() },
+            registerStep: (fn?: () => boolean): void => { this.localBack = fn } })
         } else if (this.page === 'merges') {
           MergeList({ journal: this.journal, suggestions: this.pending, byKey: this.byKey })
         } else if (this.page === 'changeCinema' && this.journal.venueTask) {
-          CinemaChange({ journal: this.journal, task: this.journal.venueTask, desk: this.desk })
+          CinemaChange({ journal: this.journal, task: this.journal.venueTask, desk: this.desk,
+            registerStep: (fn?: () => boolean): void => { this.localBack = fn } })
         } else if (this.page === 'footprints') {
           Footprints({ journal: this.journal, desk: this.desk, byKey: this.byKey, cityName: this.city, full: this.full, fitRequest: this.fitMap,
-            setFull: (value: boolean): void => { this.full = value }, enter: (next: string): void => { this.city = next } })
+            setFull: (value: boolean): void => { this.full = value }, enter: (next: string): void => { this.city = next },
+            registerStep: (fn?: () => boolean): void => { this.localBack = fn } })
         } else if (!this.current) {
           ToolHeader({ journal: this.journal, caption: '影院详情' })
           Text('这家影院已没有记录').fontColor(muted).margin(24)
@@ -121,6 +133,14 @@ export struct VenuePage {
     }.title({ builder: this.mapTitle, height: this.journal.insets.top + mapTitleHeight }, floatingTitle)
     .hideTitleBar(this.page !== 'footprints').hideBackButton(true).backgroundColor(paper)
     .onBackPressed((): boolean => this.mapBack())
+    .onReady((ctx: NavDestinationContext): void => {
+      this.routeM = motionFor(ctx.navDestinationId ?? '')
+    })
+    .translate({ x: this.routeM.dx, y: this.routeM.dy })
+    .brightness(1 - 0.16 * this.routeM.dim)
+    .shadow(this.routeM.shadow > 0.001
+      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
+      : { radius: 0, color: Color.Transparent })
   }
 }
 
@@ -188,8 +208,20 @@ struct CinemaOverview {
   @Require @Param proposals: Proposal[]
   @Require @Param filter: VenueFilter
   @Event update: (filter: VenueFilter) => void = () => {}
+  @Event registerStep: (fn?: () => boolean) => void = () => {}
   @Local private searching: boolean = false
   @Local compact: boolean = false
+
+  private closeSearchStep = (): boolean => {
+    if (!this.searching) { return false }
+    this.searching = false
+    this.getUIContext().getFocusController().clearFocus()
+    if (this.filter.query) { this.select(this.filter.region, this.filter.chain, this.filter.sort, '') }
+    return true
+  }
+
+  aboutToAppear(): void { this.registerStep(this.closeSearchStep) }
+  aboutToDisappear(): void { this.registerStep(undefined) }
 
   private select(city?: string, chain?: string, sort?: string, term?: string): void {
     this.update({ region: city, chain: chain, sort: sort ?? this.filter.sort, query: term ?? this.filter.query })
@@ -300,7 +332,7 @@ struct CinemaOverview {
 
   build() {
     Column() {
-      ToolHeader({ journal: this.journal, caption: '影院总览', menuItems: this.options() })
+      ToolHeader({ journal: this.journal, caption: '影院总览', menuItems: this.options(), backStep: this.closeSearchStep })
       if (this.searching) {
         QueryField({ keyName: 'venueQuery', prompt: '影院名或城市', currentText: this.filter.query ?? '',
           update: (s: string): void => this.select(this.filter.region, this.filter.chain, this.filter.sort, s) })
@@ -332,7 +364,7 @@ struct CinemaOverview {
                 Repeat<string>(g.item.keys).each((k: RepeatItem<string>) => {
                   if (this.byKey.has(k.item)) {
                     if (k.index > 0) { Divider().color(line).margin({ left: 68 }) }
-                    VenueRow({ venue: this.byKey.get(k.item)! }).id('venue-' + this.byKey.get(k.item)!.ids[0])
+                    VenueRow({ venue: this.byKey.get(k.item)! }).id('cinemaRow-' + this.byKey.get(k.item)!.ids[0])
                       .onClick((): void => this.journal.cinema(k.item))
                   }
                 }).key((s: string): string => s)
@@ -514,6 +546,7 @@ struct CinemaDetail {
   @Require @Param venue: Venue
   @Local private widthVp: number = 400
   @Local private scaleFactor: number = 1
+  private scroller: Scroller = new Scroller()
 
   @Computed
   get movies(): Film[] {
@@ -610,10 +643,24 @@ struct CinemaDetail {
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
 
+  aboutToAppear(): void {
+    this.journal.registerReveal('cinema', this.revealSource)
+  }
+
+  aboutToDisappear(): void {
+    this.journal.unregisterReveal('cinema', this.revealSource)
+  }
+
+  private revealSource = (id: string): boolean => {
+    const rowIdx = this.rows.findIndex((row: FilmRow): boolean => row.movies.some((f: Film): boolean => f.record.id === id))
+    if (rowIdx < 0) { return false }
+    return minimalRevealScroll(this.getUIContext(), this.scroller, 'venue-' + id, 'cinemaRecords')
+  }
+
   build() {
     Column() {
       ToolHeader({ journal: this.journal, caption: '', menuTag: 'cinemaMenu', menuItems: this.menu() })
-      List() {
+      List({ scroller: this.scroller }) {
         ListItem() { this.header() }
         Repeat<FilmRow>(this.rows).each((row: RepeatItem<FilmRow>) => {
           ListItem() {
@@ -630,7 +677,7 @@ struct CinemaDetail {
                   PosterTile({ film: film.item, marker: 'venue-' + film.item.record.id,
                     lifted: this.journal.lifting === 'venue-' + film.item.record.id, tileWidth: (this.widthVp - 26) / this.columns - 14 })
                     .accessibilityGroup(true).accessibilityText(spokenSummary(film.item))
-                    .id('result-' + film.item.record.id).onClick((): void => this.journal.open(film.item, this.movies, 'venue-'))
+                    .id('result-' + film.item.record.id).onClick((): void => this.journal.open(film.item, this.movies, 'venue-', 'cinema'))
                 }).key((film: Film): string => film.record.id)
               }.alignItems(VerticalAlign.Top)
             }.alignItems(HorizontalAlign.Start).width('100%').margin({ bottom: 14 })
@@ -649,6 +696,7 @@ struct CinemaChange {
   @Require @Param journal: Journal
   @Require @Param task: VenueTask
   @Require @Param desk: VenueDesk
+  @Event registerStep: (fn?: () => boolean) => void = () => {}
   @Local private region: string = ''
   @Local private target: string = ''
   @Local private term: string = ''
@@ -675,11 +723,20 @@ struct CinemaChange {
       v.region === this.task.venue.region && v.name.toLowerCase().includes(this.term.trim().toLowerCase()))
   }
 
+  private reviewStep = (): boolean => {
+    if (!this.reviewing) { return false }
+    this.reviewing = false
+    return true
+  }
+
   aboutToAppear(): void {
+    this.registerStep(this.reviewStep)
     this.region = this.task.venue.region
     this.target = this.combining || this.task.venue.unknown ? '' : this.task.venue.name
     this.refresh()
   }
+
+  aboutToDisappear(): void { this.registerStep(undefined) }
 
   private edit(): CinemaEdit {
     return { action: 'changeCinema', names: this.task.names, city: this.task.venue.region, target: this.target, region: this.region }
@@ -777,7 +834,7 @@ struct CinemaChange {
 
   build() {
     Column() {
-      ToolHeader({ journal: this.journal, caption: this.reviewing ? '确认变更' : this.task.change })
+      ToolHeader({ journal: this.journal, caption: this.reviewing ? '确认变更' : this.task.change, backStep: this.reviewStep })
       if (!this.reviewing) { this.selection() }
       else if (this.preview) { this.affected(this.preview) }
       else { Blank() }

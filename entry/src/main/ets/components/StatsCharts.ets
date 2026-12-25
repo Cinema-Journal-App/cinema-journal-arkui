@@ -312,7 +312,7 @@ export struct ViewingCalendar {
             Text(cell.item.record.title).layoutWeight(1).fontSize(14).fontColor(ink)
             Text(cell.item.shortFormat + '   ›').fontColor(muted).fontSize(12)
           }.width('100%').constraintSize({ minHeight: 40 }).id('dayFilm-' + cell.item.record.id)
-          .onClick((): void => this.journal.open(cell.item, this.selected, ''))
+          .onClick((): void => this.journal.open(cell.item, this.selected, '', 'stats'))
         }).key((f: Film): string => f.record.id)
       }
     }.alignItems(HorizontalAlign.Start).graphCard().id('calendar')

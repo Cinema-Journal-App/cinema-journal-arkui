@@ -1,4 +1,5 @@
-import { LengthMetrics, uiMaterial, UIContext } from '@kit.ArkUI'
+import { common } from '@kit.AbilityKit'
+import { LengthMetrics, uiMaterial, UIContext, window } from '@kit.ArkUI'
 import { deviceInfo } from '@kit.BasicServicesKit'
 import { Journal } from '../model/Journal'
 import { Film } from '../model/Library'
@@ -42,22 +43,50 @@ export class TitleMaterial implements AttributeModifier<CommonAttribute> {
   }
 }
 
+// 标题栏保留原生光感；普通浮层统一用 50% 底色着色的局部磨砂，文字与图标保持实色。
+export function isDark(ui: UIContext): boolean {
+  const rgb = themeColor(ui, paper) & 0xFFFFFF
+  const r = (rgb >> 16) & 255
+  const g = (rgb >> 8) & 255
+  const b = rgb & 255
+  return (r * 299 + g * 587 + b * 114) / 1000 < 128
+}
+
+export function floatFill(ui: UIContext): number {
+  return 0x80000000 + (themeColor(ui, surface) & 0xFFFFFF)
+}
+
+export function keyboardOpen(ui: UIContext): boolean {
+  try {
+    const ctx = ui.getHostContext() as common.UIAbilityContext
+    const win = ctx.windowStage.getMainWindowSync()
+    return win.getWindowAvoidArea(window.AvoidAreaType.TYPE_KEYBOARD).bottomRect.height > 0
+  } catch {
+    return false
+  }
+}
+
 @ComponentV2
 export struct RoundAction {
   @Require @Param symbolImage: Resource
   @Require @Param labelText: string
   @Param circleColor: ResourceColor = surface
   @Param tint: Resource | number = ink
-  @Param diameter: number = 42
-  @Param glyphSize: number = 20
+  @Param diameter: number = 44
+  @Param glyphSize: number = 22
+  @Param frosted: boolean = true
   @Event act: () => void = () => {}
 
   build() {
     Button({ type: ButtonType.Circle }) {
       Image(this.symbolImage).width(this.glyphSize).height(this.glyphSize).objectFit(ImageFit.Contain)
-        .fillColor(this.tint)
-    }.width(this.diameter).height(this.diameter).backgroundColor(this.circleColor)
-    .border({ width: 0.8, color: line }).accessibilityText(this.labelText).onClick((): void => { this.act() })
+        .colorFilter(iconColor(this.getUIContext(), this.tint))
+    }.width(this.diameter).height(this.diameter)
+    .backgroundColor(this.frosted && this.circleColor === surface ? floatFill(this.getUIContext()) : this.circleColor)
+    .backgroundBlurStyle(this.frosted ? BlurStyle.Thin : BlurStyle.NONE)
+    .border({ width: 0.8, color: line })
+    .shadow({ radius: 7, offsetY: 2, color: '#13000000' })
+    .accessibilityText(this.labelText).onClick((): void => { this.act() })
   }
 }
 
@@ -69,7 +98,7 @@ export struct BarAction {
   @Event act: () => void = () => {}
 
   build() {
-    Button(this.caption).id(this.actionId).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.available ? accent : muted)
+    Button(this.caption).id(this.actionId).fontSize(16).fontWeight(600).fontColor(this.available ? accent : muted)
       .backgroundColor(surface).border({ width: 0.8, color: line }).height(44).padding({ left: 16, right: 16 })
       .constraintSize({ minWidth: 64 }).shadow({ radius: 7, offsetY: 2, color: '#13000000' })
       .enabled(this.available).onClick((): void => this.act())
@@ -117,11 +146,14 @@ export struct SmallLabel {
 
 export function confirmDelete(ui: UIContext, journal: Journal, film: Film): void {
   const m = film.record
+  journal.setOverlay('alert', true)
   ui.showAlertDialog({
     title: '删除这条记录？',
     message: '将从片库删除《' + m.title + '》在 ' + m.date + ' 的观影记录。',
     primaryButton: { value: '取消', action: (): void => {} },
-    secondaryButton: { value: '删除', fontColor: '#C33E30', action: (): void => { journal.remove(m.id) } }
+    secondaryButton: { value: '删除', fontColor: '#C33E30', action: (): void => { journal.remove(m.id) } },
+    onWillAppear: (): void => { journal.setOverlay('alert', true) },
+    onDidDisappear: (): void => { journal.setOverlay('alert', false) }
   })
 }
 

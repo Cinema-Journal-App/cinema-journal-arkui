@@ -17,6 +17,26 @@ import { image } from '@kit.ImageKit'
 import { AccountStore, allowedEndpoint, BackupOptions, Credentials, DavConfig, emptyKeys, publicOptions, TicketNames } from './Accounts'
 import { applyDocument, chooseLocation, ImportPreview, pickDocument, saveDocument } from './Transfer'
 import { applyConfig, DavRequest, editedKeys, needsPush, receive, syncProblem } from './Sync'
+import { accessibility } from '@kit.AccessibilityKit'
+import { RouteMotion } from './RouteMotion'
+
+interface StatsCacheEntry {
+  data: string
+  report: FilmStatistics
+}
+
+interface StatsPendingEntry {
+  data: string
+  promise: Promise<FilmStatistics>
+}
+
+export function defaultOriginPage(origin: string): string {
+  if (origin === 'found-') { return 'search' }
+  if (origin === 'visits-') { return 'visits' }
+  if (origin === 'venue-') { return 'cinema' }
+  if (!origin) { return 'stats' }
+  return 'home'
+}
 
 export const themeNames: string[] = ['跟随系统', '浅色', '深色']
 const themeValues: string[] = ['system', 'light', 'dark']
@@ -36,7 +56,17 @@ export class Journal {
   @Trace appearance: string = themeNames[0]
   @Trace tickets: boolean = false
   @Trace reduced: boolean = false
+  @Trace systemReduced: boolean = false
+  @Trace overlayCover: boolean = false
+  @Trace activeRoute: string = ''
+  @Trace detailOpening: boolean = false
+  @Trace navWidthVp: number = 0
+  @Trace navHeightVp: number = 0
   readonly insets: WindowInsets = new WindowInsets()
+  readonly homeMotion: RouteMotion = new RouteMotion()
+
+  @Computed
+  get motionReduced(): boolean { return this.reduced || this.systemReduced }
 
   @Computed
   get largeWindow(): boolean { return this.insets.largeWindow }
@@ -84,8 +114,30 @@ export class Journal {
   selected: string = ''
   scoped: boolean = false
   origin: string = ''
+  @Trace originPage: string = ''
+  @Trace detailSession: number = 0
   @Trace lifting: string = ''
   @Trace tearing: string = ''
+  @Trace tearProgress: number = 0
+  // 各底页按来源页 ID 注册「无动画把场次定位到可视区」方法，避免子页退出时覆盖根页回调。
+  private revealers: Map<string, (recordId: string) => boolean> = new Map<string, (recordId: string) => boolean>()
+
+  registerReveal(page: string, fn: (recordId: string) => boolean): void {
+    this.revealers.set(page, fn)
+  }
+
+  unregisterReveal(page: string, fn: (recordId: string) => boolean): void {
+    if (this.revealers.get(page) === fn) { this.revealers.delete(page) }
+  }
+
+  hasReveal(page: string): boolean {
+    return this.revealers.has(page)
+  }
+
+  revealSource(page: string, recordId: string): boolean {
+    const fn = this.revealers.get(page)
+    return fn ? fn(recordId) : false
+  }
   @Trace selectedCinema: string = ''
   readonly locator: PlaceSearch
   venueTask?: VenueTask
@@ -104,6 +156,10 @@ export class Journal {
   private store: LibraryStore
   private host: common.UIAbilityContext
   private prefs?: preferences.Preferences
+  private overlays: Set<string> = new Set<string>()
+  private statsCache: Map<number, StatsCacheEntry> = new Map<number, StatsCacheEntry>()
+  private statsPending: Map<number, StatsPendingEntry> = new Map<number, StatsPendingEntry>()
+  private animReduceCallback?: (value: boolean) => void
 
   constructor(host: common.UIAbilityContext) {
     this.host = host
@@ -129,6 +185,25 @@ export class Journal {
     } catch {
       console.warn('无法读取显示偏好，使用默认布局')
     }
+    try {
+      this.systemReduced = accessibility.isAnimationReduceEnabledSync()
+      this.animReduceCallback = (enabled: boolean): void => { this.systemReduced = enabled }
+      accessibility.onAnimationReduceStateChange(this.animReduceCallback)
+    } catch {
+      console.warn('无法读取系统减少动态效果状态')
+    }
+    this.routes.setInterception({
+      didShow: (from: NavDestinationContext | NavBar, to: NavDestinationContext | NavBar,
+        operation: NavigationOperation, isAnimated: boolean): void => {
+        const target = to as NavDestinationContext
+        this.activeRoute = target && target.pathInfo ? String(target.pathInfo.name ?? '') : ''
+      }
+    })
+  }
+
+  setOverlay(key: string, open: boolean): void {
+    if (open) { this.overlays.add(key) } else { this.overlays.delete(key) }
+    this.overlayCover = this.overlays.size > 0
   }
 
   private async remember(key: string, value: string | boolean): Promise<void> {
@@ -141,14 +216,12 @@ export class Journal {
   }
 
   changeTheme(name: string): void {
-    if (this.busy) { return }
     this.appearance = name
     setAppearance(this.host, name)
     this.remember('appearance', name)
   }
 
   toggleLayout(): void {
-    if (this.busy) { return }
     this.tickets = !this.tickets
     this.remember('tickets', this.tickets)
   }
@@ -232,7 +305,7 @@ export class Journal {
   }
 
   private push(name: string): void {
-    this.routes.pushPath({ name: name }, !this.reduced)
+    this.routes.pushPath({ name: name }, !this.motionReduced)
   }
 
   async photos(): Promise<string[]> {
@@ -251,8 +324,27 @@ export class Journal {
     return previewTitles(this.store.data, names, target)
   }
 
+  // 按片库版本与年份复用已完成结果，并对同一年份的在途计算去重。
   statistics(year: number): Promise<FilmStatistics> {
-    return statistics(this.store.data, this.library, year)
+    const data = this.store.data
+    const hit = this.statsCache.get(year)
+    if (hit && hit.data === data) { return Promise.resolve(hit.report) }
+    const running = this.statsPending.get(year)
+    if (running && running.data === data) { return running.promise }
+    const promise = statistics(data, this.library, year).then((report: FilmStatistics): FilmStatistics => {
+      if (this.store.data === data) { this.statsCache.set(year, { data: data, report: report }) }
+      return report
+    }).finally((): void => {
+      const current = this.statsPending.get(year)
+      if (current && current.promise === promise) { this.statsPending.delete(year) }
+    })
+    this.statsPending.set(year, { data: data, promise: promise })
+    return promise
+  }
+
+  peekStatistics(year: number): FilmStatistics | undefined {
+    const hit = this.statsCache.get(year)
+    return hit && hit.data === this.store.data ? hit.report : undefined
   }
 
   visits(title: string, ids: string[]): void {
@@ -377,12 +469,19 @@ export class Journal {
     })
   }
 
-  open(film: Film, subset?: Film[], origin: string = 'wall-'): void {
-    if (this.busy || !this.byId.has(film.record.id)) { return }
+  open(film: Film, subset?: Film[], origin: string = 'wall-', originPage: string = ''): void {
+    if (!this.byId.has(film.record.id)) { return }
     this.scoped = subset !== undefined
     this.pages = subset ?? this.library.items
     this.selected = film.record.id
     this.origin = origin
+    this.originPage = originPage || defaultOriginPage(origin)
+    this.detailSession++
+    // 详情退场尚未移除时直接点开下一场：复用当前详情实例并递增会话令牌，
+    // 不重复 push，旧实例也不会因过期收尾把新详情弹掉。
+    const names = this.routes.getAllPathName()
+    if (names.length > 0 && names[names.length - 1] === 'detail') { return }
+    this.detailOpening = true
     this.routes.pushPath({ name: 'detail' }, false)
   }
 
@@ -423,7 +522,9 @@ export class Journal {
   }
 
   back(): void {
-    if (!this.busy) { this.routes.pop(!this.reduced) }
+    // 页面返回属于纯路由导航，不应被后台数据 IO 互斥锁（run 的 busy）吞掉；
+    // 详情自定义退场由 Detail.onBackPressed / requestDismiss 自身处理，不受此影响。
+    if (this.routes.size() > 0) { this.routes.pop(!this.motionReduced) }
   }
 
   async save(draft: Draft, id: string, confirmed: boolean,
@@ -717,6 +818,10 @@ export class Journal {
 
   dispose(): void {
     this.disposed = true
+    if (this.animReduceCallback) {
+      try { accessibility.offAnimationReduceStateChange(this.animReduceCallback) } catch {}
+      this.animReduceCallback = undefined
+    }
     inbox.changed = undefined
     this.matcher.enqueue('', '')
     if (this.active) { this.active.cancelled = true }

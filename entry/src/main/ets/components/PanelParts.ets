@@ -43,15 +43,15 @@ export struct PanelBar {
     Row() {
       Row() {
         if (this.canReturn) {
-          RoundAction({ symbolImage: $r('sys.media.ohos_ic_public_arrow_left'), labelText: '返回',
+          RoundAction({ symbolImage: $r('app.media.action_back'), labelText: '返回', diameter: 44, glyphSize: 22,
             act: (): void => this.journal.back() }).id('panelBack')
         }
-      }.width(64)
-      Text(this.titleText).fontSize(18).fontWeight(FontWeight.Bold).fontColor(ink)
-        .layoutWeight(1).textAlign(TextAlign.Center).maxLines(2).minFontSize(13).maxFontSize(18)
+      }.width(44)
+      Text(this.titleText).fontSize(17).fontWeight(600).fontColor(ink)
+        .layoutWeight(1).textAlign(TextAlign.Center).maxLines(2).minFontSize(13).maxFontSize(17)
       BarAction({ actionId: 'panelDone', caption: this.rightText, available: this.allowSave && !this.journal.busy,
         act: (): void => this.done() })
-    }.constraintSize({ maxWidth: 720 }).width('100%').height(64).padding({ left: 16, right: 16 })
+    }.constraintSize({ maxWidth: 720 }).width('100%').height(60).padding({ left: 14, right: 14 })
   }
 }
 

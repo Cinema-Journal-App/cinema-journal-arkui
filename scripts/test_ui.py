@@ -99,6 +99,42 @@ class DeviceCase(unittest.TestCase):
                 self.fail(f'找不到 {key}, 当前页面 {visible}')
             time.sleep(0.12)
 
+    def find_prefix(self, prefix, limit=6):
+        until = time.monotonic() + limit
+        while True:
+            for v in self.dump():
+                if (v.get('id') or '').startswith(prefix):
+                    return v
+            if time.monotonic() > until:
+                self.fail(f'找不到前缀 {prefix} 的节点')
+            time.sleep(0.12)
+
+    def wait_detail_closed(self, limit=6):
+        until = time.monotonic() + limit
+        while time.monotonic() < until:
+            if not any((v.get('id') or '') == 'detailStage' for v in self.dump()):
+                time.sleep(0.15)
+                return
+            time.sleep(0.1)
+
+    def openMore(self):
+        # P2.2.2 起菜单改为带动画的自定义 bindPopup，jumpYear 会切到弹层内年份子页（无 layout-tickets）。
+        # 关闭过渡期间旧节点可能短暂留在 dump 中，故用间隔 0.2s 的连续两帧确认主菜单稳定打开。
+        for _ in range(8):
+            ids = {v.get('id') for v in self.dump()}
+            if 'layout-tickets' in ids and 'layout-wall' in ids and 'menuAdd' in ids:
+                time.sleep(0.2)
+                ids2 = {v.get('id') for v in self.dump()}
+                if 'layout-tickets' in ids2 and 'layout-wall' in ids2:
+                    return
+            elif 'yearMenuBack' in ids and 'layout-tickets' not in ids:
+                self.tap('yearMenuBack')
+                time.sleep(0.35)
+                continue
+            self.tap('more')
+            time.sleep(0.55)
+        self.find('layout-tickets', limit=3)
+
     def tap(self, key):
         event('click', *center(self.find(key)))
 
@@ -132,12 +168,14 @@ class Journal(DeviceCase):
         labels = [v['text'] for v in self.dump()]
         for text in ['36', '11', '8', '16 部', '约 ¥914']:
             self.assertIn(text, labels)
-        self.tap('layout')
+        self.openMore()
+        self.tap('layout-tickets')
         self.find('No.')
         self.stop()
         self.start()
         self.find('No.')
-        self.tap('layout')
+        self.openMore()
+        self.tap('layout-wall')
         self.find('film-p02')
 
     def test_month_menu(self):
@@ -183,25 +221,111 @@ class Journal(DeviceCase):
         event('keyEvent', 'Back')
         self.find('film-p03')
 
+    def test_detail_early_back_and_immediate_next(self):
+        self.reset()
+        self.tap('film-p02')
+        # 入场尚未结束（不等 300ms）即触发系统返回，应当即时反向并释放飞行卡片。
+        event('keyEvent', 'Back')
+        deadline = time.time() + 6
+        while time.time() < deadline:
+            vs = self.dump()
+            if not any(v.get('id') == 'detailStage' for v in vs):
+                break
+            time.sleep(0.08)
+        self.find('feed', limit=6)
+        # 从当前屏幕真实可见的首页卡片中选一张相邻卡立即打开，不假设固定网格行。
+        vs = self.dump()
+        candidates = []
+        for v in vs:
+            vid = v.get('id') or ''
+            if vid.startswith('film-') and float(v.get('opacity') or 1) > 0.05:
+                x, y = center(v)
+                if 60 < y < 2700:
+                    candidates.append((y, vid, (x, y)))
+        candidates.sort()
+        other = [c for c in candidates if c[1] != 'film-p02']
+        chosen = other[0] if other else (candidates[0] if candidates else None)
+        self.assertIsNotNone(chosen, f'首页无可见卡片: {[v.get("id") for v in vs][:40]}')
+        event('click', chosen[2][0], chosen[2][1])
+        # 立刻连续横翻再返回，验证过期动画不改写新场次、隐藏来源卡全部恢复。
+        self.find('detailStage')
+        event('swipe', 1080, 1600, 180, 1600, 14)
+        self.find('pageNumber')
+        event('keyEvent', 'Back')
+        deadline = time.time() + 6
+        while time.time() < deadline:
+            vs = self.dump()
+            if not any(v.get('id') == 'detailStage' for v in vs):
+                break
+            time.sleep(0.08)
+        vs = self.dump()
+        self.assertFalse(any(v.get('id') == 'detailStage' for v in vs))
+        lifted = [v.get('id') for v in vs
+                  if (v.get('id') or '').startswith('wall-') and str(v.get('opacity', v.get('Opacity', '1'))) == '0']
+        self.assertEqual(lifted, [], f'返回后来源卡仍处于隐藏态: {lifted}')
+
+    def test_detail_swipe_from_hero_fallback_keeps_home_position(self):
+        self.reset()
+        hero = self.find_prefix('hero-')
+        before_y = center(self.find('counts'))[1]
+        event('click', *center(hero))
+        self.find('pageNumber')
+        time.sleep(0.6)
+        first_page = self.find('pageNumber')['text']
+        self.swipe(self.find('details'), 'left')
+        time.sleep(0.5)
+        if self.find('pageNumber')['text'] == first_page:
+            box = self.find('details')['bounds']
+            l, t, r, b = map(int, re.findall(r'-?\d+', box))
+            event('swipe', l + 90, (t + b) // 2, r - 90, (t + b) // 2, 2200)
+            time.sleep(0.5)
+        self.assertNotEqual(self.find('pageNumber')['text'], first_page, '横翻后场次页码未变化')
+        self.tap('back')
+        until = time.monotonic() + 6
+        while time.monotonic() < until:
+            if not any(v['id'] == 'detailStage' for v in self.dump()):
+                break
+            time.sleep(0.1)
+        self.assertFalse(any(v['id'] == 'detailStage' for v in self.dump()), '不可见来源退出后详情未关闭')
+        self.assertFalse(any(v['id'] == 'detailFlyingPoster' for v in self.dump()), '不可见来源退出后残留飞行封面')
+        after_y = center(self.find('counts'))[1]
+        self.assertLess(abs(after_y - before_y), 8, '不可见来源退出导致底页位置跳动')
+
     def test_year_jump_and_layout_anchor(self):
         self.reset()
         top = center(self.find('counts'))[1]
-        toolbar = center(self.find('years'))[1]
-        self.tap('years')
-        self.tap('2024 年   ·   4 部')
+        toolbar = center(self.find('more'))[1]
+        self.openMore()
+        self.tap('jumpYear')
+        self.tap('menuYear-2024')
         self.assertGreater(center(self.find('year-2024'))[1], toolbar)
-        self.tap('years')
-        self.tap('2019 年   ·   2 部')
+        self.openMore()
+        self.tap('jumpYear')
+        self.tap('menuYear-2019')
         self.find('film-p35')
-        self.tap('layout')
+        self.openMore()
+        self.tap('layout-tickets')
         self.find('film-p35')
         self.tap('film-p35')
         self.find('35 / 36')
         event('keyEvent', 'Back')
         self.find('film-p35')
-        self.tap('layout')
-        self.tap('years')
-        self.tap('回到顶部')
+        self.openMore()
+        self.tap('layout-wall')
+        # 回归断言：滚动后由票根逆切回海报墙，ListItem 必须全部保持可点击且能立刻打开详情。
+        time.sleep(0.5)
+        vs = self.dump()
+        disabled_items = [v.get('bounds') for v in vs if v.get('type') == 'ListItem' and v.get('enabled') != 'true']
+        self.assertEqual(disabled_items, [], f'tickets→wall 逆切后存在禁用 ListItem: {disabled_items}')
+        cards = [v for v in vs if (v.get('id') or '').startswith('film-') and 400 < center(v)[1] < 2400]
+        self.assertTrue(cards, 'tickets→wall 逆切后未找到可见海报卡')
+        event('click', *center(cards[0]))
+        self.find('detailStage', limit=6)
+        event('keyEvent', 'Back')
+        self.wait_detail_closed(limit=6)
+        self.openMore()
+        self.tap('jumpYear')
+        self.tap('menuTop')
         self.assertEqual(center(self.find('counts'))[1], top)
 
     def test_preserve_corrections(self):
@@ -235,6 +359,9 @@ class Journal(DeviceCase):
         removed = self.payload()
         self.assertEqual(len(removed['records']), 35)
         tombstone = next(t for t in removed['tombstones'] if t['id'] == 'p01')
+        # 删除后详情走统一退场归位，退场期间底层 UndoBar 会被详情覆盖；等详情完全关闭后再点撤销。
+        self.wait_detail_closed()
+        undo = self.find('undo')
         event('click', *center(undo))
         self.find('film-p01')
         restored = self.payload()

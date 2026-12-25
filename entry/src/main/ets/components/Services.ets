@@ -2,6 +2,7 @@ import { Journal } from '../model/Journal'
 import { allowedEndpoint, checkService, FilmProvider, ReaderConfig, ServiceResult } from '../model/Accounts'
 import { accent, ink, line, paper, surface } from './Design'
 import { FormSheet, PanelBar, PanelChoice, PanelHeading, PanelHint, SettingField, SettingLine, SettingRow } from './PanelParts'
+import { RouteMotion, motionFor } from '../model/RouteMotion'
 
 @Styles
 function keyCard() {
@@ -70,6 +71,7 @@ export struct KeysPanel {
   @Require @Param journal: Journal
   @Local tmdb?: string
   @Local omdb?: string
+  private routeM: RouteMotion = new RouteMotion()
 
   build() {
     NavDestination() {
@@ -101,7 +103,15 @@ export struct KeysPanel {
         }.backgroundColor(paper).width('100%').height('100%')
       }
     }.hideTitleBar(true).mode(this.journal.largeWindow ? NavDestinationMode.DIALOG : NavDestinationMode.STANDARD)
-    .onBackPressed((): boolean => this.journal.busy)
+    .onBackPressed((): boolean => false)
+    .onReady((ctx: NavDestinationContext): void => {
+      this.routeM = motionFor(ctx.navDestinationId ?? '')
+    })
+    .translate({ x: this.routeM.dx, y: this.routeM.dy })
+    .brightness(1 - 0.16 * this.routeM.dim)
+    .shadow(this.routeM.shadow > 0.001
+      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
+      : { radius: 0, color: Color.Transparent })
   }
 }
 
@@ -113,6 +123,7 @@ export struct VisionPanel {
   @Local gateway: string = ''
   @Local apiKey: string = ''
   @Local modelName: string = ''
+  private routeM: RouteMotion = new RouteMotion()
   private secrets: Record<string, string> = {}
   private models: Record<string, string> = {}
 
@@ -231,6 +242,14 @@ export struct VisionPanel {
         }.backgroundColor(paper).width('100%').height('100%')
       }
     }.hideTitleBar(true).mode(this.journal.largeWindow ? NavDestinationMode.DIALOG : NavDestinationMode.STANDARD)
-    .onBackPressed((): boolean => this.journal.busy)
+    .onBackPressed((): boolean => false)
+    .onReady((ctx: NavDestinationContext): void => {
+      this.routeM = motionFor(ctx.navDestinationId ?? '')
+    })
+    .translate({ x: this.routeM.dx, y: this.routeM.dy })
+    .brightness(1 - 0.16 * this.routeM.dim)
+    .shadow(this.routeM.shadow > 0.001
+      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
+      : { radius: 0, color: Color.Transparent })
   }
 }

@@ -1,0 +1,131 @@
+{
+  "contact": "https://github.com/Cinema-Journal-App/cinema-journal-web/issues",
+  "site": "https://beetya.ng/movie/",
+  "zh": {
+    "title": "隐私政策",
+    "date": "适用于影见 HarmonyOS 版 0.2.2 起",
+    "summary": "影见的片库保存在你的设备上。记录观影无需注册，可以离线使用。只有你主动选择云端识票并发送这张票时，你配置的云端识票服务才会收到它。",
+    "scope": "本政策说明影见 HarmonyOS 版的数据处理方式。开发者 BeetMan 不运营片库服务器，不出售个人数据，也不在应用内投放广告或接入广告 SDK。",
+    "contactLabel": "前往 GitHub Issues 反馈",
+    "siteLabel": "访问影见项目主页",
+    "sections": [
+      {
+        "heading": "本机片库与凭据",
+        "paragraphs": [
+          "影见在应用私有空间保存你填写或导入的片名、日期、影院、影厅、座位、票价、备注等记录，以及海报匹配、影院校正、片名与识票偏好，用来展示片库、检索和统计。",
+          "WebDAV 应用密码、同步口令、云端识票 Key、TMDB 与 OMDb Key 由系统 Asset Store 凭据库加密保存（设备解锁后可访问，不参与系统云同步）。片库文件和留档的票根原图保存在应用私有目录，请使用设备锁屏密码保护它们。"
+        ]
+      },
+      {
+        "heading": "票根原图与本机识票",
+        "paragraphs": [
+          "拍照识票调用系统相机拍摄组件（cameraPicker），选图调用系统图片选择器（PhotoViewPicker），不需要授予读取整个相册或常驻相机权限。剪贴板识票仅在你主动点击粘贴时读取系统剪贴板；从其他应用分享图片到影见时，只处理你分享的那张图片。",
+          "默认的本机识票使用 HarmonyOS Core Vision Kit 系统文字识别、Scan Kit 条码检测与本地离线规则解析。票面图片、条码与识别出的文字不会因本机识票发送给任何第三方。",
+          "保存记录时可选择在「本机留档」保存票根原图，之后也可在编辑页移除。留档的票根原图不会参与 WebDAV 同步，也不会写入导出的备份文件。"
+        ]
+      },
+      {
+        "heading": "云端识票由你选择",
+        "paragraphs": [
+          "只有在「识别方式」中选择「云端 AI」、选定服务商并填写 API Key 后，识票才会把票面发送出去。你可以随时切回「本机识别」。",
+          "发起云端识票时，影见会尽量遮住检测到的条码和二维码，再把处理后的票面图片、识别文字、当天日期、模型名称与请求指令，连同你的 API Key 发送给你选择的 OpenAI 兼容视觉服务商（或你填写的自定义 HTTPS 网关）。若票码遮盖处理失败，本次自动退回本机识别。漏检的票码、订单号、姓名或电话仍可能出现在图片或文字中；敏感票根建议保持本机识别。",
+          "在设置中点击「检查 Key」只会向你配置的服务商查询可用模型列表以验证连通性，不发送票根图片。"
+        ]
+      },
+      {
+        "heading": "可选的 WebDAV 同步",
+        "paragraphs": [
+          "配置 WebDAV 后，影见使用你填写的服务器地址、用户名和应用密码直接连接你的网盘（要求 HTTPS，本机回环地址除外）。手动点击同步，或开启自动同步后在启动、回到前台及记录变动时，应用会与该服务器交换片库。服务器运营方能看到账号、文件路径、文件大小和请求时间。",
+          "同步内容在上传前由本地原生核心使用你的「同步口令」加密（端到端加密），下载后在本机解密合并。同步口令只在本地参与加解密，WebDAV 应用密码和同步口令本身不会写入网盘上的同步文件。",
+          "TMDB 和 OMDb 的 Key 仅在你开启「同步 TMDB / OMDb Key」时加入加密后的同步内容；关闭该开关不会主动清除服务器上已有的加密 Key。识票 Key 不参与同步。"
+        ]
+      },
+      {
+        "heading": "海报、评分与地图",
+        "paragraphs": [
+          "配置 TMDB Key 后，影见可用片名和年份匹配影片资料与海报，海报图片从 TMDB 图片域名（image.tmdb.org）下载；配置 OMDb Key 后可按影片编号查询评分。这些查询会把相应 API Key 和搜索词发送给对应服务。",
+          "城市总览与离线地图使用应用内置的简化地理轮廓绘制。进入具体城市或校正影院位置时，系统地图服务（Map Kit）可能在可用时加载街道底图；应用不申请持续后台定位权限，地点搜索词与坐标仅在你主动搜索或校正地点时发送给相应检索服务。",
+          "所有在线请求通过 HTTPS 发出（本机回环测试地址除外），在线服务可看到设备的公网 IP 等网络信息。打开豆瓣、IMDb 等外部链接时，浏览器或目标应用会收到对应链接参数。"
+        ]
+      },
+      {
+        "heading": "备份、导入与分享",
+        "paragraphs": [
+          "导出的 JSON、CSV 和完整备份文件均未加密。完整备份包含海报匹配、删除标记、影院校正、偏好以及已填写的明文 TMDB 和 OMDb Key，但不含 WebDAV 应用密码、同步口令、识票 Key 或留档票根原图。请把备份保存在可信位置。",
+          "保存票根或年度报告图片到相册时，通过系统安全保存按钮（SaveButton）单次授权写入；调用系统分享时，你选择的目标应用会收到这张图片。导出的图片只包含卡片或报告本身，不包含应用界面按钮或系统状态栏。分享前请留意票价、座位和备注。"
+        ]
+      },
+      {
+        "heading": "保留、删除与政策更新",
+        "paragraphs": [
+          "你可以随时编辑或删除记录和留档图片。为避免已删除的记录在下次同步时重新出现，片库会在本机保留已删除记录的编号与删除时间。清除应用缓存可删除临时海报缓存；清除应用存储空间或卸载应用会删除本机片库、凭据和留档原图，操作前请先导出备份。",
+          "清除本机数据不会自动删除 WebDAV 网盘快照、其他设备上的副本或你已经导出的文件。如需彻底清除，请分别删除这些副本。第三方服务的保存期限遵循其各自政策。",
+          "数据处理方式发生重大变化时，我们会更新本页政策及生效日期。如有疑问或隐私相关请求，可通过下方 GitHub Issues 联系开发者。"
+        ]
+      }
+    ]
+  },
+  "en": {
+    "title": "Privacy Policy",
+    "date": "Applies to Yingjian for HarmonyOS 0.2.2 and later",
+    "summary": "Your film library lives on your device. No account is needed to log screenings and the app works offline. A ticket photo is sent to a cloud recognition provider only when you explicitly choose Cloud AI and submit that ticket.",
+    "scope": "This policy covers Yingjian for HarmonyOS. The developer, BeetMan, operates no film-library server, sells no personal data, and includes no advertising or ad SDKs.",
+    "contactLabel": "Contact via GitHub Issues",
+    "siteLabel": "Visit the project website",
+    "sections": [
+      {
+        "heading": "On-device library and credentials",
+        "paragraphs": [
+          "Titles, dates, cinemas, auditoriums, seats, prices, notes, poster matches, cinema corrections and recognition preferences are stored in the app's private sandbox to provide your library, search and statistics.",
+          "WebDAV app passwords, the sync passphrase, vision API keys and TMDB/OMDb keys are encrypted by the system Asset Store (accessible after device unlock and excluded from cloud keychain sync). Library files and archived ticket images are stored in the app sandbox; use a device lock screen to protect them."
+        ]
+      },
+      {
+        "heading": "Ticket photos and on-device recognition",
+        "paragraphs": [
+          "Camera capture uses the system camera picker (cameraPicker) and image selection uses the system photo picker (PhotoViewPicker), so the app does not need full photo-library or background camera permissions. Clipboard recognition reads the clipboard only when you tap paste, and share-to-app processes only the image you share.",
+          "By default recognition runs on device using HarmonyOS Core Vision Kit text recognition, Scan Kit barcode detection and local offline rules. Ticket images, barcodes and recognized text are not sent to third parties by on-device recognition.",
+          "You may optionally keep a local archive copy of a ticket image when saving a record and remove it later. Archived originals are never included in WebDAV sync or backup exports."
+        ]
+      },
+      {
+        "heading": "Cloud recognition is your choice",
+        "paragraphs": [
+          "Ticket images are uploaded only when you switch Recognition to Cloud AI, choose a provider and enter an API key. You can switch back to On-device at any time.",
+          "For a cloud request, Yingjian masks detected barcodes and QR codes where possible, then sends the processed ticket image, recognized text, current date, model name, prompt instructions and your API key to the OpenAI-compatible vision provider you selected (or your custom HTTPS endpoint). If masking fails, that attempt falls back to on-device recognition. Undetected order numbers or personal details may remain in the image; prefer On-device for sensitive tickets.",
+          "The Check Key action in Settings only queries available model names from your chosen provider to test connectivity; it never sends a ticket image."
+        ]
+      },
+      {
+        "heading": "Optional WebDAV sync",
+        "paragraphs": [
+          "With WebDAV configured, Yingjian connects directly to your server using the URL, username and app password you provide (HTTPS required except loopback). Sync runs when you tap Sync or, if Auto Sync is enabled, on launch, foregrounding and library edits. Your server operator can see account name, file path, file size and request times.",
+          "Before upload, the local native core encrypts the sync payload with your sync passphrase (end-to-end encryption) and decrypts and merges it locally after download. Your passphrase is used only on device; neither the passphrase nor the WebDAV app password is written into the sync file.",
+          "TMDB and OMDb keys are included inside the encrypted payload only when Sync Keys is enabled. Disabling that switch does not delete keys already stored encrypted on the server. Vision API keys are never synced."
+        ]
+      },
+      {
+        "heading": "Posters, ratings and maps",
+        "paragraphs": [
+          "With a TMDB key, Yingjian queries film metadata and downloads posters from TMDB servers (image.tmdb.org). With an OMDb key, it queries ratings by IMDb ID. These requests send the corresponding API key and search terms to those services.",
+          "City overview and offline maps draw simplified outlines bundled with the app. In city or cinema-location views, the system map service (Map Kit) may load street tiles when available. Yingjian does not request continuous background location permission; place queries are sent to the search service only when you actively search or correct a location.",
+          "Online requests use HTTPS (except loopback testing) and services can see your public IP address. Opening external links such as Douban or IMDb passes the link parameters to your browser or the target app."
+        ]
+      },
+      {
+        "heading": "Backup, import and sharing",
+        "paragraphs": [
+          "Exported JSON, CSV and full backup files are unencrypted. Full backups contain poster matches, deletion tombstones, cinema corrections, preferences and your plaintext TMDB/OMDb keys, but not WebDAV passwords, sync passphrases, vision keys or archived ticket photos. Store backups only in trusted locations.",
+          "Saving a ticket or annual report image uses HarmonyOS SaveButton single-use authorization. Sharing via the system share sheet gives the image to the app you pick. Exported images contain only the card or report artwork, never app controls or system bars. Review seat, price and note fields before sharing."
+        ]
+      },
+      {
+        "heading": "Retention, deletion and updates",
+        "paragraphs": [
+          "You can edit or delete records and archived images at any time. Yingjian keeps deleted-record IDs and deletion timestamps locally so deleted entries do not reappear after sync. Clearing app cache removes temporary poster caches; clearing app storage or uninstalling removes the local library, credentials and archived photos. Export a backup first if needed.",
+          "Clearing local data does not delete WebDAV snapshots, copies on other devices or files you already exported. Third-party retention follows each provider's own policy. Material changes to this policy will be posted here with an updated effective date."
+        ]
+      }
+    ]
+  }
+}

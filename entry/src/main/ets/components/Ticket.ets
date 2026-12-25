@@ -87,6 +87,12 @@ export struct TicketCard {
   @Require @Param marker: string
   @Require @Param lifted: boolean
   @Require @Param torn: boolean
+  @Param tear: number = -1
+
+  private tearAmount(): number {
+    const t = this.tear >= 0 ? this.tear : (this.torn ? 1 : 0)
+    return Math.max(0, Math.min(1, t))
+  }
 
   build() {
     Row() {
@@ -126,8 +132,8 @@ export struct TicketCard {
         .padding({ left: 12, right: 12, top: 14, bottom: 14 })
       }.width(this.tileWidth - this.tabWidth).height('100%').backgroundColor(surface)
       .clipShape(paperCut(this.getUIContext(), this.tileWidth - this.tabWidth, this.tall, 'body'))
-      .rotate({ angle: this.torn ? -3.5 : 0, centerX: '100%', centerY: 0 })
-      .translate({ x: this.torn ? -18 : 0, y: this.torn ? 8 : 0 })
+      .rotate({ angle: this.tearAmount() * -3.5, centerX: '100%', centerY: 0 })
+      .translate({ x: this.tearAmount() * -18, y: this.tearAmount() * 8 })
       Stack({ alignContent: Alignment.Start }) {
         Perforation({ upright: true }).width(1).height('100%')
         Column() {
@@ -139,8 +145,8 @@ export struct TicketCard {
         }.width(this.tabWidth).height('100%').padding({ top: 16, bottom: 16 })
       }.width(this.tabWidth).height('100%').backgroundColor(surface)
       .clipShape(paperCut(this.getUIContext(), this.tabWidth, this.tall, 'stub'))
-      .rotate({ angle: this.torn ? 21 : 0, centerX: 0, centerY: '100%' })
-      .translate({ x: this.torn ? 90 : 0, y: this.torn ? 46 : 0 })
+      .rotate({ angle: this.tearAmount() * 21, centerX: 0, centerY: '100%' })
+      .translate({ x: this.tearAmount() * 90, y: this.tearAmount() * 46 })
     }.width(this.tileWidth).height(this.tall).shadow({ radius: 9, offsetY: 4, color: '#24000000' })
   }
 }

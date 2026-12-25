@@ -3,7 +3,7 @@ import { BusinessError } from '@kit.BasicServicesKit'
 import { WindowInsets } from '../model/WindowLayout'
 import { map, mapCommon, MapComponent } from '@kit.MapKit'
 import { Coordinate, fromMap, mapPosition } from '../model/Venues'
-import { accent, amber, ink, muted, surface, themeColor } from './Design'
+import { accent, amber, ink, isDark, muted, surface, themeColor } from './Design'
 
 export const mapTitleHeight: number = 62
 
@@ -209,7 +209,7 @@ struct PaperMap {
 
   private paint(): void {
     if (!this.ready || !this.span || !this.tall) { return }
-    const dark = (themeColor(this.getUIContext(), ink) & 255) > 128
+    const dark = isDark(this.getUIContext())
     const water = dark ? '#152737' : '#B9DAE9'
     const ctx = this.ctx
     ctx.fillStyle = water
@@ -256,18 +256,6 @@ struct PaperMap {
           this.tall = Number(area.height)
           this.fit()
         })
-        .gesture(GestureGroup(GestureMode.Exclusive,
-          PinchGesture().onActionStart((): void => this.start()).onActionUpdate((e: GestureEvent): void => {
-            this.zoom = Math.min(6, Math.max(.004, this.oldZoom * e.scale))
-            this.pan((e.pinchCenterX - this.span / 2) * (1 - this.zoom / this.oldZoom),
-              (e.pinchCenterY - this.tall / 2) * (1 - this.zoom / this.oldZoom))
-          }),
-          PanGesture().onActionStart((): void => this.start()).onActionUpdate((e: GestureEvent): void => this.pan(e.offsetX, e.offsetY))
-        ))
-        .onClick((e: ClickEvent): void => {
-          const p = geographic(this.x + (e.x - this.span / 2) / this.zoom, this.y + (e.y - this.tall / 2) / this.zoom)
-          if (Math.abs(p.longitude) <= 180) { this.locate(p) }
-        })
       Repeat<PlacedPin>(this.visible).each((p: RepeatItem<PlacedPin>) => {
         Column({ space: 2 }) {
           Text(p.item.pin.count ? p.item.pin.count.toString() : '●').textAlign(TextAlign.Center)
@@ -281,12 +269,26 @@ struct PaperMap {
           if (p.item.pin.label) {
             Text(p.item.pin.label).fontSize(11).fontColor(ink).backgroundColor(surface).borderRadius(10)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).padding({ left: 5, right: 5, top: 1, bottom: 1 })
+              .hitTestBehavior(HitTestMode.None)
           }
-        }.width(76).position({ x: p.item.x - 38, y: p.item.y - 20 })
+        }.width(76).position({ x: p.item.x - 38, y: p.item.y - 20 }).hitTestBehavior(HitTestMode.Transparent)
       })
       Text('Natural Earth').fontSize(10).fontColor(muted).padding({ left: 6, right: 6, top: 2, bottom: 2 })
         .borderRadius(12).backgroundColor(surface).position({ right: this.rightInset + 5, bottom: this.bottomInset + 5 })
+        .hitTestBehavior(HitTestMode.None)
     }.width('100%').height('100%').clip(true)
+    .gesture(GestureGroup(GestureMode.Exclusive,
+      PinchGesture().onActionStart((): void => this.start()).onActionUpdate((e: GestureEvent): void => {
+        this.zoom = Math.min(6, Math.max(.004, this.oldZoom * e.scale))
+        this.pan((e.pinchCenterX - this.span / 2) * (1 - this.zoom / this.oldZoom),
+          (e.pinchCenterY - this.tall / 2) * (1 - this.zoom / this.oldZoom))
+      }),
+      PanGesture().onActionStart((): void => this.start()).onActionUpdate((e: GestureEvent): void => this.pan(e.offsetX, e.offsetY))
+    ))
+    .onClick((e: ClickEvent): void => {
+      const p = geographic(this.x + (e.x - this.span / 2) / this.zoom, this.y + (e.y - this.tall / 2) / this.zoom)
+      if (Math.abs(p.longitude) <= 180) { this.locate(p) }
+    })
   }
 }
 

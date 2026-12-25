@@ -6,6 +6,7 @@ import { TicketZoom } from './TicketImage'
 import { Draft, Film, localDay, Movie, Cinema } from '../model/Library'
 import { Journal } from '../model/Journal'
 import { accent, BarAction, ink, line, muted, paper, surface, themeColor } from './Design'
+import { RouteMotion, motionFor } from '../model/RouteMotion'
 
 @Styles
 function formCard() {
@@ -156,6 +157,7 @@ export struct Editor {
   @Local removedElsewhere: boolean = false
   private scroller: Scroller = new Scroller()
   private cinemas: string[] = []
+  private routeM: RouteMotion = new RouteMotion()
 
   aboutToAppear(): void {
     const film: Film | undefined = this.journal.editing
@@ -321,13 +323,13 @@ export struct Editor {
       FormSheet({ journal: this.journal, sideBySide: !!this.form.picture }) {
         Column() {
           Row() {
-            BarAction({ actionId: 'cancel', caption: '取消', available: !this.locked, act: (): void => this.journal.back() })
+            BarAction({ actionId: 'cancel', caption: '取消', available: !this.form.saving, act: (): void => this.journal.back() })
             Blank()
-            Text(this.form.before ? '补全记录' : (this.form.editingId ? '编辑记录' : '新增记录')).fontSize(18).fontColor(ink).fontWeight(FontWeight.Bold)
+            Text(this.form.before ? '补全记录' : (this.form.editingId ? '编辑记录' : '新增记录')).fontSize(17).fontColor(ink).fontWeight(600)
             Blank()
             BarAction({ actionId: 'save', caption: this.form.editingId ? '保存' : '添加', available: this.canSave,
               act: (): void => this.save(false) })
-          }.height(64).width('100%').constraintSize({ maxWidth: 720 }).padding({ left: 16, right: 16 })
+          }.height(60).width('100%').constraintSize({ maxWidth: 720 }).padding({ left: 14, right: 14 })
           if (this.removedElsewhere) {
             Text('这场记录已在其他设备删除。草稿已保留，点「添加」可另存为新场次。').id('draftNotice')
               .constraintSize({ maxWidth: 720 }).fontColor(accent).fontSize(14).padding({ left: 20, right: 20, top: 6, bottom: 6 })
@@ -340,29 +342,31 @@ export struct Editor {
                     .fontSize(14).margin({ top: 12, left: 12 })
                 }
                 TicketScanner({ journal: this.journal, form: this.form, pick: (action: string): void => this.pick(action) })
-                this.heading('影片')
                 Column() {
-                  FormEntry({ keyName: 'title', nextField: 'cinema', markText: this.form.marks['title'] ?? '', fieldText: this.form.draft.title, prompt: '片名',
-                    changeText: (text: string): void => { this.form.draft.title = text } })
-                }.formCard()
-                this.heading('场次')
-                Column() { DateFields({ draft: this.form.draft, markText: this.form.marks['date'] ?? '' }) }.formCard()
-                if (this.form.draft.date.endsWith('?') || this.form.draft.date > localDay()) {
-                  Text(this.form.draft.date.endsWith('?') ? '记作 ' + this.form.draft.date + '，海报墙上只显示月份' : '未来的场次会标为「待看」')
-                    .fontColor(muted).fontSize(13).padding({ top: 7, left: 19, right: 19 })
-                }
-                this.heading('影院')
-                this.venue()
-                this.heading('特效厅与制式')
-                this.formats()
-                this.heading('票价与备注')
-                this.priceNote()
-                if (this.form.adding) {
-                  Button('保存并记下一张').width('100%').height(48).fontColor(accent)
-                    .backgroundColor(surface).border({ width: 1, color: accent }).margin({ top: 22 })
-                    .enabled(this.canSave).id('saveNext')
-                    .onClick((): void => this.save(true))
-                }
+                  this.heading('影片')
+                  Column() {
+                    FormEntry({ keyName: 'title', nextField: 'cinema', markText: this.form.marks['title'] ?? '', fieldText: this.form.draft.title, prompt: '片名',
+                      changeText: (text: string): void => { this.form.draft.title = text } })
+                  }.formCard()
+                  this.heading('场次')
+                  Column() { DateFields({ draft: this.form.draft, markText: this.form.marks['date'] ?? '' }) }.formCard()
+                  if (this.form.draft.date.endsWith('?') || this.form.draft.date > localDay()) {
+                    Text(this.form.draft.date.endsWith('?') ? '记作 ' + this.form.draft.date + '，海报墙上只显示月份' : '未来的场次会标为「待看」')
+                      .fontColor(muted).fontSize(13).padding({ top: 7, left: 19, right: 19 })
+                  }
+                  this.heading('影院')
+                  this.venue()
+                  this.heading('特效厅与制式')
+                  this.formats()
+                  this.heading('票价与备注')
+                  this.priceNote()
+                  if (this.form.adding) {
+                    Button('保存并记下一张').width('100%').height(48).fontColor(accent)
+                      .backgroundColor(surface).border({ width: 1, color: accent }).margin({ top: 22 })
+                      .enabled(this.canSave).id('saveNext')
+                      .onClick((): void => this.save(true))
+                  }
+                }.alignItems(HorizontalAlign.Start).width('100%').enabled(!this.form.progress)
               }.alignItems(HorizontalAlign.Start).width('100%').constraintSize({ maxWidth: 720 })
               .padding({ left: 16, right: 16, bottom: this.journal.panelBottom + 48 })
             }.height('100%').layoutWeight(1).align(Alignment.Top)
@@ -372,11 +376,19 @@ export struct Editor {
                 Stack() { TicketZoom({ pixels: this.form.picture }) }.layoutWeight(1).width('100%').borderRadius(14).clip(true)
               }.layoutWeight(1).height('100%').padding({ right: 20, top: 14, bottom: 20 })
             }
-          }.width('100%').layoutWeight(1).enabled(!this.locked)
+          }.width('100%').layoutWeight(1).enabled(!this.form.saving)
         }.backgroundColor(paper).width('100%').height('100%')
         .onAreaChange((oldArea: Area, area: Area): void => { this.wide = Number(area.width) >= 680 })
       }
     }.hideTitleBar(true).mode(this.journal.largeWindow ? NavDestinationMode.DIALOG : NavDestinationMode.STANDARD)
-    .onBackPressed((): boolean => this.locked).onShown((): void => this.runInitialAction())
+    .onBackPressed((): boolean => this.form.saving).onShown((): void => this.runInitialAction())
+    .onReady((ctx: NavDestinationContext): void => {
+      this.routeM = motionFor(ctx.navDestinationId ?? '')
+    })
+    .translate({ x: this.routeM.dx, y: this.routeM.dy })
+    .brightness(1 - 0.16 * this.routeM.dim)
+    .shadow(this.routeM.shadow > 0.001
+      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
+      : { radius: 0, color: Color.Transparent })
   }
 }

@@ -5,6 +5,7 @@ import { photoSummary } from '../model/TicketPhotos'
 import { summary } from '../model/Transfer'
 import { accent, ink, muted, paper, surface } from './Design'
 import { FormSheet, PanelBar, PanelChoice, PanelHeading, PanelHint, SettingField, SettingLine, SettingRow, SyncFeedback } from './PanelParts'
+import { RouteMotion, motionFor } from '../model/RouteMotion'
 
 @Styles
 function panelCard() {
@@ -26,6 +27,8 @@ export struct SettingsPanel {
   }
 
   private versionName: string = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).versionName
+  private versionCode: number = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).versionCode
+  private routeM: RouteMotion = new RouteMotion()
 
   @Computed
   get services(): string {
@@ -114,6 +117,14 @@ export struct SettingsPanel {
                 SettingRow({ caption: '观影记录', rowId: 'recordCount', detailText: this.journal.library.items.length + ' 场' })
                 SettingLine()
                 SettingRow({ caption: '影见 · HarmonyOS', rowId: 'version', detailText: this.versionName })
+                SettingLine()
+                SettingRow({ caption: '构建号', rowId: 'buildNumber', detailText: String(this.versionCode) })
+                SettingLine()
+                SettingRow({ caption: '隐私政策', rowId: 'privacyPolicy', arrow: true,
+                  selectRow: (): void => this.journal.panel('privacy') })
+                SettingLine()
+                SettingRow({ caption: '素材与第三方说明', rowId: 'credits', arrow: true,
+                  selectRow: (): void => this.journal.panel('credits') })
               }.panelCard()
             }.alignItems(HorizontalAlign.Start).constraintSize({ maxWidth: 720 }).width('100%')
             .padding({ left: 16, right: 16, bottom: this.journal.panelBottom + 48 })
@@ -121,13 +132,22 @@ export struct SettingsPanel {
         }.backgroundColor(paper).width('100%').height('100%')
       }
     }.hideTitleBar(true).mode(this.journal.largeWindow ? NavDestinationMode.DIALOG : NavDestinationMode.STANDARD)
-    .onBackPressed((): boolean => this.journal.busy)
+    .onBackPressed((): boolean => false)
+    .onReady((ctx: NavDestinationContext): void => {
+      this.routeM = motionFor(ctx.navDestinationId ?? '')
+    })
+    .translate({ x: this.routeM.dx, y: this.routeM.dy })
+    .brightness(1 - 0.16 * this.routeM.dim)
+    .shadow(this.routeM.shadow > 0.001
+      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
+      : { radius: 0, color: Color.Transparent })
   }
 }
 
 @ComponentV2
 export struct ImportPanel {
   @Require @Param journal: Journal
+  private routeM: RouteMotion = new RouteMotion()
 
   private replace(): void {
     this.getUIContext().showAlertDialog({
@@ -164,8 +184,16 @@ export struct ImportPanel {
         }.backgroundColor(paper).width('100%').height('100%')
       }
     }.hideTitleBar(true).mode(this.journal.largeWindow ? NavDestinationMode.DIALOG : NavDestinationMode.STANDARD)
-    .onBackPressed((): boolean => this.journal.busy)
+    .onBackPressed((): boolean => false)
     .onWillDisappear((): void => { this.journal.preview = undefined })
+    .onReady((ctx: NavDestinationContext): void => {
+      this.routeM = motionFor(ctx.navDestinationId ?? '')
+    })
+    .translate({ x: this.routeM.dx, y: this.routeM.dy })
+    .brightness(1 - 0.16 * this.routeM.dim)
+    .shadow(this.routeM.shadow > 0.001
+      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
+      : { radius: 0, color: Color.Transparent })
   }
 }
 
@@ -194,6 +222,7 @@ export struct SyncPanel {
   @Local phrase: string = ''
   @Local auto: boolean = false
   @Local includeKeys: boolean = false
+  private routeM: RouteMotion = new RouteMotion()
 
   aboutToAppear(): void {
     const config = this.journal.keys.sync
@@ -261,6 +290,14 @@ export struct SyncPanel {
         }.backgroundColor(paper).width('100%').height('100%')
       }
     }.hideTitleBar(true).mode(this.journal.largeWindow ? NavDestinationMode.DIALOG : NavDestinationMode.STANDARD)
-    .onBackPressed((): boolean => this.journal.busy)
+    .onBackPressed((): boolean => false)
+    .onReady((ctx: NavDestinationContext): void => {
+      this.routeM = motionFor(ctx.navDestinationId ?? '')
+    })
+    .translate({ x: this.routeM.dx, y: this.routeM.dy })
+    .brightness(1 - 0.16 * this.routeM.dim)
+    .shadow(this.routeM.shadow > 0.001
+      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
+      : { radius: 0, color: Color.Transparent })
   }
 }

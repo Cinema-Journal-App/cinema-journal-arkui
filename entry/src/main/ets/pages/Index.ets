@@ -14,6 +14,7 @@ import { Detail } from '../components/Detail'
 import { Editor } from '../components/Editor'
 import { ImportPanel, SettingsPanel, SyncPanel } from '../components/Settings'
 import { KeysPanel, VisionPanel } from '../components/Services'
+import { CreditsPanel, PrivacyPanel } from '../components/Privacy'
 import { accent, ink, muted, onAccent, paper, paperTint } from '../components/Design'
 
 @Entry
@@ -97,6 +98,10 @@ struct Index {
       VisionPanel({ journal: this.journal })
     } else if (name === 'import') {
       ImportPanel({ journal: this.journal })
+    } else if (name === 'privacy') {
+      PrivacyPanel({ journal: this.journal })
+    } else if (name === 'credits') {
+      CreditsPanel({ journal: this.journal })
     }
   }
 

@@ -13,13 +13,26 @@ interface Sample {
   tag: string
   stage: string
   hits: number
+  firstFrameMs: number
   elapsedMs: number
   peakPssKiB: number
   frames: number
   intervals: number
   within16667us: number
+  overBudgetFrames: number
+  slowFrames: number
+  maxIntervalMs: number
   vsyncP95Ms: number
   layoutP95Ms: number
+  maxLayoutMs: number
+}
+
+function maxOf(values: number[]): number {
+  let top = 0
+  for (const v of values) {
+    if (v > top) { top = v }
+  }
+  return top
 }
 
 function percentile(values: number[]): number {
@@ -39,6 +52,7 @@ class Benchmark {
   private sampling: boolean = false
   private clock: number = 0
   private tag: string = ''
+  private firstFrameMs: number = -1
   query: number = 0
 
   setup(host: common.UIAbilityContext, want: Want): void {
@@ -56,6 +70,7 @@ class Benchmark {
     this.start('cold')
     stage.on('frameMetricsMeasured', (frame: window.FrameMetrics): void => {
       if (this.phase === '') { return }
+      if (this.firstFrameMs < 0) { this.firstFrameMs = Date.now() - this.startTime }
       if (this.previous > 0) {
         this.intervals.push(Math.round((frame.vsyncTimestamp - this.previous) / 1000))
       }
@@ -65,47 +80,66 @@ class Benchmark {
     })
   }
 
-  ready(): void { this.firstFrame = true }
+  isActive(name: string): boolean {
+    return this.phase === name
+  }
+
+  ready(expected: string = ''): void {
+    if (this.phase !== '' && (expected === '' || this.phase === expected)) { this.firstFrame = true }
+  }
 
   private async memory(): Promise<void> {
     if (this.sampling) { return }
     this.sampling = true
     const stage = this.startTime
     const value = await taskpool.execute(samplePss) as number
-    if (stage === this.startTime) { this.peak = Math.max(this.peak, value) }
+    if (this.phase !== '' && stage === this.startTime) { this.peak = Math.max(this.peak, value) }
     this.sampling = false
   }
 
+  // 开新段时丢弃未完成的旧段（如被连续快拨或手势中途打断的段），不发出半段样本，保证样本名与实际完成动作一一对应。
   start(name: string): void {
-    if (this.phase !== '') { return }
+    if (this.phase !== '') {
+      clearInterval(this.clock)
+      this.phase = ''
+      this.firstFrame = false
+    }
     this.phase = name
+    this.firstFrame = false
     this.startTime = Date.now()
     this.intervals = []
     this.layouts = []
     this.previous = 0
     this.peak = 0
+    this.firstFrameMs = -1
     this.memory()
     this.clock = setInterval((): void => { this.memory() }, 100)
   }
 
-  finish(hits: number = 0): void {
-    if (this.phase === '') { return }
+  finish(expectedOrHits: string | number = ''): void {
+    const expected = typeof expectedOrHits === 'string' ? expectedOrHits : ''
+    if (this.phase === '' || (expected !== '' && this.phase !== expected)) { return }
     clearInterval(this.clock)
     const end = Date.now()
     const report: Sample = {
-      tag: this.tag, stage: this.phase, hits: hits,
+      tag: this.tag, stage: this.phase, hits: typeof expectedOrHits === 'number' ? expectedOrHits : 0,
+      firstFrameMs: this.firstFrameMs < 0 ? end - this.startTime : this.firstFrameMs,
       elapsedMs: end - (this.phase === 'cold' ? Number(this.tag) : this.startTime),
       peakPssKiB: this.peak, frames: this.layouts.length, intervals: this.intervals.length,
       within16667us: this.intervals.filter((us: number): boolean => us <= 16667).length,
-      vsyncP95Ms: percentile(this.intervals), layoutP95Ms: percentile(this.layouts)
+      overBudgetFrames: this.intervals.filter((us: number): boolean => us > 16667).length,
+      slowFrames: this.intervals.filter((us: number): boolean => us > 32000).length,
+      maxIntervalMs: maxOf(this.intervals) / 1000,
+      vsyncP95Ms: percentile(this.intervals), layoutP95Ms: percentile(this.layouts),
+      maxLayoutMs: maxOf(this.layouts) / 1000
     }
     this.phase = ''
     this.firstFrame = false
-    this.writeSample(report)
-  }
-
-  private async writeSample(report: Sample): Promise<void> {
-    report.peakPssKiB = Math.max(report.peakPssKiB, await taskpool.execute(samplePss) as number)
+    this.firstFrameMs = -1
+    try {
+      report.peakPssKiB = Math.max(report.peakPssKiB, Number(hidebug.getPss()))
+    } catch (e) {}
+    // 同步立即写出日志，保证 Python 轮询到样本的时刻与阶段完成严格对齐，不存在异步 PSS 排队延迟。
     hilog.warn(0, 'YJBench', 'sample %{public}s', JSON.stringify(report))
   }
 }

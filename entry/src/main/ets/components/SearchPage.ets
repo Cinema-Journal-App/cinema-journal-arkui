@@ -7,6 +7,8 @@ import { CinemaHit, SearchFilter, SearchResults } from '../model/Discovery'
 import { accent, Chevron, iconColor, ink, line, muted, paper, SmallLabel, surface, themeColor } from './Design'
 import { QueryField, ToolHeader } from './DiscoveryParts'
 import { LibraryTile, UndoBar } from './Home'
+import { minimalRevealScroll } from './TicketMotion'
+import { RouteMotion, motionFor } from '../model/RouteMotion'
 
 interface ChoiceOptions {
   label: string
@@ -63,6 +65,7 @@ export struct SearchPage {
   private firstDisplay: boolean = true
   private timer: number = -1
   private request: number = 0
+  private routeM: RouteMotion = new RouteMotion()
 
   get filtered(): boolean {
     return !!(this.yearText || this.city || this.formatText || this.cinemaName || this.onlyPhoto || this.sortIndex)
@@ -96,12 +99,20 @@ export struct SearchPage {
   }
 
   aboutToAppear(): void {
+    this.journal.registerReveal('search', this.revealSource)
     this.journal.photos().then((ids: string[]): void => { this.photos = ids })
   }
 
   aboutToDisappear(): void {
+    this.journal.unregisterReveal('search', this.revealSource)
     this.request++
     clearTimeout(this.timer)
+  }
+
+  private revealSource = (id: string): boolean => {
+    const rowIdx = this.rows.findIndex((row: Film[]): boolean => row.some((f: Film): boolean => f.record.id === id))
+    if (rowIdx < 0) { return false }
+    return minimalRevealScroll(this.getUIContext(), this.scroller, 'found-' + id, 'results', 0, 'resultCount')
   }
 
   private hideKeyboard(): void { this.getUIContext().getFocusController().clearFocus() }
@@ -145,9 +156,7 @@ export struct SearchPage {
     }
   }
 
-  private reset(all: boolean): void {
-    this.hideKeyboard()
-    if (all) { this.term = '' }
+  private clearFilters(): void {
     this.yearText = ''
     this.city = ''
     this.formatText = ''
@@ -157,8 +166,13 @@ export struct SearchPage {
     this.refresh()
   }
 
-  private select(label: string, choice: string): void {
+  private resetAll(): void {
     this.hideKeyboard()
+    this.term = ''
+    this.clearFilters()
+  }
+
+  private select(label: string, choice: string): void {
     if (label === '年份') { this.yearText = choice }
     if (label === '地区') { this.city = choice }
     if (label === '制式') { this.formatText = choice }
@@ -201,13 +215,13 @@ export struct SearchPage {
         }
         if (this.photos.length || this.onlyPhoto) {
           SearchPill({ caption: '有原图', chosen: this.onlyPhoto }).id('photos')
-            .onClick((): void => { this.hideKeyboard(); this.onlyPhoto = !this.onlyPhoto; this.refresh() })
+            .onClick((): void => { this.onlyPhoto = !this.onlyPhoto; this.refresh() })
         }
         this.choice({ label: '排序', all: '', chosen: this.sortIndex ? sortNames[this.sortIndex] : '', values: sortNames })
         if (this.filtered) {
           Image($r('sys.media.ohos_ic_public_close')).width(44).height(44).padding(13)
             .fillColor(muted).accessibilityText('重置筛选').id('resetFilters')
-            .onClick((): void => this.reset(false))
+            .onClick((): void => this.clearFilters())
         }
       }.padding({ left: 16, right: 16 })
     }.height(56).width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
@@ -272,7 +286,7 @@ export struct SearchPage {
               LibraryTile({ journal: this.journal, recordId: cell.item.record.id, grid: this.grid, scene: 'found-' })
                 .id('result-' + cell.item.record.id).onClick((): void => {
                   this.hideKeyboard()
-                  this.journal.open(cell.item, this.items, 'found-')
+                  this.journal.open(cell.item, this.items, 'found-', 'search')
                 })
             }).key((film: Film): string => film.record.id)
           }.padding({ left: 16, right: 16, bottom: this.journal.tickets ? 18 : 22 })
@@ -287,9 +301,7 @@ export struct SearchPage {
     NavDestination() {
       Stack() {
         Column() {
-          if (!this.typing) {
-            ToolHeader({ journal: this.journal, caption: '搜索与筛选', layoutAction: true })
-          }
+          ToolHeader({ journal: this.journal, caption: '搜索与筛选', layoutAction: true })
           QueryField({ keyName: 'query', prompt: '片名、影院、城市、制式、备注', currentText: this.term,
             collapsible: true, focusChanged: (value: boolean): void => { this.typing = value },
             update: (text: string): void => { this.term = text; this.refresh(true, true) } })
@@ -313,7 +325,7 @@ export struct SearchPage {
                 .fontWeight(FontWeight.Bold)
               Button('重置搜索与筛选').fontColor(accent).backgroundColor(Color.Transparent)
                 .id('resetAll').onClick((): void => {
-                  this.reset(true)
+                  this.resetAll()
                 })
             }.layoutWeight(1).width('100%').justifyContent(FlexAlign.Center)
           }
@@ -328,6 +340,14 @@ export struct SearchPage {
         this.firstDisplay = false
         this.getUIContext().getFocusController().requestFocus('query')
       }
-    }).onBackPressed((): boolean => this.journal.busy)
+    }).onBackPressed((): boolean => false)
+    .onReady((ctx: NavDestinationContext): void => {
+      this.routeM = motionFor(ctx.navDestinationId ?? '')
+    })
+    .translate({ x: this.routeM.dx, y: this.routeM.dy })
+    .brightness(1 - 0.16 * this.routeM.dim)
+    .shadow(this.routeM.shadow > 0.001
+      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
+      : { radius: 0, color: Color.Transparent })
   }
 }

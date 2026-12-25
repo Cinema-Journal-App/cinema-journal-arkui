@@ -16,6 +16,7 @@ export struct Footprints {
   @Require @Param full: boolean
   @Event setFull: (value: boolean) => void = () => {}
   @Event enter: (city: string) => void = () => {}
+  @Event registerStep: (fn?: () => boolean) => void = () => {}
   @Local private selected: string = ''
   @Local private panel: number = 1
   @Local private reset: number = 0
@@ -84,7 +85,20 @@ export struct Footprints {
     return this.panel === 1 ? '46%' : 'calc(100% - ' + (this.journal.insets.top + controls) + 'vp)'
   }
 
-  aboutToDisappear(): void { this.request++ }
+  private panelStep = (): boolean => {
+    if (this.panel !== 2) { return false }
+    this.panel = 1
+    return true
+  }
+
+  aboutToAppear(): void {
+    this.registerStep(this.panelStep)
+  }
+
+  aboutToDisappear(): void {
+    this.registerStep(undefined)
+    this.request++
+  }
 
   @Monitor('fitRequest')
   fitAll(): void {

@@ -6,7 +6,8 @@ import { YearBlock } from '../model/Library'
 import { CardLayout, ReportArt, ShareImage } from '../model/ShareArt'
 import { artwork, renderPng, savePng, sendPng } from '../model/Share'
 import { ReviewSwitch } from './StatsCharts'
-import { accent, BarAction, Chevron, iconColor, ink, line, onAccent, paper, surface } from './Design'
+import { accent, BarAction, Chevron, iconColor, ink, isDark, line, onAccent, paper, surface } from './Design'
+import { RouteMotion, motionFor } from '../model/RouteMotion'
 
 @ComponentV2
 export struct SharePreview {
@@ -22,10 +23,12 @@ export struct SharePreview {
   private photos?: ReportArt
   private host: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext
   private scroll: Scroller = new Scroller()
+  private routeM: RouteMotion = new RouteMotion()
 
   aboutToAppear(): void {
     this.year = this.journal.shareYear
     this.variant = this.year ? CardLayout.Annual : CardLayout.Portrait
+    this.styleIndex = isDark(this.getUIContext()) ? 0 : 1
     this.refresh()
   }
 
@@ -89,10 +92,10 @@ export struct SharePreview {
   @Builder
   header() {
     Stack() {
-      Text(this.year ? this.year + ' 年度报告' : '分享票根').fontSize(18).fontWeight(FontWeight.Bold).fontColor(ink)
+      Text(this.year ? this.year + ' 年度报告' : '分享票根').fontSize(17).fontWeight(600).fontColor(ink)
       BarAction({ actionId: 'shareDone', caption: '完成', act: (): void => this.journal.back() })
-        .position({ right: 16, top: 10 })
-    }.width('100%').height(64).constraintSize({ maxWidth: 720 })
+        .position({ right: 14, top: 8 })
+    }.width('100%').height(60).constraintSize({ maxWidth: 720 })
     Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
       ReviewSwitch({ labels: ['深色', '纸质'], choice: this.styleIndex, tag: 'style',
         select: (i: number): void => { if (i !== this.styleIndex) { this.styleIndex = i; this.draw() } } })
@@ -158,5 +161,13 @@ export struct SharePreview {
         .onAreaChange((old: Area, area: Area): void => { this.span = Number(area.width) })
       }
     }.hideTitleBar(true).mode(this.journal.largeWindow ? NavDestinationMode.DIALOG : NavDestinationMode.STANDARD)
+    .onReady((ctx: NavDestinationContext): void => {
+      this.routeM = motionFor(ctx.navDestinationId ?? '')
+    })
+    .translate({ x: this.routeM.dx, y: this.routeM.dy })
+    .brightness(1 - 0.16 * this.routeM.dim)
+    .shadow(this.routeM.shadow > 0.001
+      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
+      : { radius: 0, color: Color.Transparent })
   }
 }

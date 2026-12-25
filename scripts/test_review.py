@@ -103,26 +103,42 @@ class Review(DataCase):
             self.assertEqual(height, h)
         return h, data
 
+    def current_style(self):
+        sel = [v['id'] for v in self.dump() if v['id'] in ('style-0', 'style-1') and v.get('selected') == 'true']
+        self.assertEqual(len(sel), 1, f'分享主题分段选中态异常: {sel}')
+        return int(sel[0].split('-')[1])
+
+    def current_layout(self):
+        sel = [v['id'] for v in self.dump() if v['id'] in ('layout-0', 'layout-1') and v.get('selected') == 'true']
+        self.assertEqual(len(sel), 1, f'分享横竖版分段选中态异常: {sel}')
+        return int(sel[0].split('-')[1])
+
     def test_six_images_and_year_switch(self):
         self.reset()
         self.steps('film-p02', 'share')
-        _, dark = self.png(2238)
-        self.steps('style-1')
-        self.assertNotEqual(dark, self.png(2238)[1])
-        self.steps('layout-1')
-        _, paper = self.png(630)
-        self.steps('style-0')
-        self.assertNotEqual(paper, self.png(630)[1])
+        initial = self.current_style()
+        other = 1 - initial
+        _, before = self.png(2238)
+        self.steps(f'style-{other}')
+        self.assertNotEqual(before, self.png(2238)[1])
+        other_layout = 1 - self.current_layout()
+        self.steps(f'layout-{other_layout}')
+        _, switched = self.png(630)
+        self.steps(f'style-{initial}')
+        self.assertNotEqual(switched, self.png(630)[1])
         self.steps('shareDone', 'back')
         time.sleep(.35)
         self.steps('stats', 'stats-2026', 'annual')
         self.find('2026 年度报告')
-        _, dark = self.png(3310)
-        self.steps('style-1')
-        self.assertNotEqual(dark, self.png(3310)[1])
+        cur_annual = self.current_style()
+        _, before_annual = self.png(3310)
+        self.steps(f'style-{1 - cur_annual}')
+        self.assertNotEqual(before_annual, self.png(3310)[1])
         self.steps('pickYear', '2024 年')
         self.find('2024 年度报告')
-        self.assertNotEqual(dark, self.png()[1])
+        # 年报切年份后手动选择的主题分段保持不重置，同时新一年报告图正常重绘。
+        self.assertEqual(1 - cur_annual, self.current_style())
+        self.assertNotEqual(before_annual, self.png()[1])
 
     def test_growing_ticket_and_poster_wall(self):
         data = json.loads(ui.sample)
@@ -185,7 +201,9 @@ class Review(DataCase):
 
     def test_from_current_and_reduced_motion(self):
         self.reset()
-        self.steps('layout', 'film-p01')
+        if any(v.get('text') == 'No.' for v in self.dump()):
+            self.steps('more', 'layout-wall')
+        self.steps('film-p01')
         self.find('1 / 36')
         self.swipe(self.find('details'), 'left')
         self.find('2 / 36')

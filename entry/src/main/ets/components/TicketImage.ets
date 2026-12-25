@@ -87,10 +87,10 @@ export struct TicketViewer {
   build() {
     Column() {
       Row() {
-        Text('票根原图').fontSize(17).fontWeight(FontWeight.Medium).fontColor(Color.White).layoutWeight(1)
-        RoundAction({ symbolImage: $r('sys.media.ohos_ic_public_close'), labelText: '关闭原图',
-          diameter: 42, circleColor: '#FFFDF8', tint: 0xFF1C1917, act: (): void => this.dismissPhoto() }).id('closePhoto')
-      }.height(58).width('100%').padding({ left: 20, right: 14, top: 6 })
+        Text('票根原图').fontSize(17).fontWeight(600).fontColor(Color.White).layoutWeight(1)
+        RoundAction({ symbolImage: $r('sys.media.ohos_ic_public_close'), labelText: '关闭原图', frosted: false,
+          diameter: 44, glyphSize: 22, circleColor: '#FFFDF8', tint: 0xFF1C1917, act: (): void => this.dismissPhoto() }).id('closePhoto')
+      }.height(60).width('100%').padding({ left: 20, right: 14 })
       Stack() { TicketZoom({ pixels: this.pixels }) }.width('100%').layoutWeight(1)
       Text('双击或双指缩放 · 拖动查看').fontColor('#BBFFFFFF').fontSize(13).padding(22)
     }.width('100%').height('100%').backgroundColor('#121110')

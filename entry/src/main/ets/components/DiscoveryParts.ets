@@ -9,31 +9,32 @@ export struct ToolHeader {
   @Param layoutAction: boolean = false
   @Param menuItems: MenuElement[] = []
   @Param menuTag: string = 'venueMenu'
+  @Event backStep: () => boolean = (): boolean => false
 
   build() {
     Row() {
-      RoundAction({ symbolImage: $r('sys.media.ohos_ic_public_arrow_left'), labelText: '返回',
-        act: (): void => this.journal.back() }).id('toolBack')
-      Text(this.caption).fontSize(18).fontWeight(FontWeight.Bold).fontColor(ink).textAlign(TextAlign.Center)
+      RoundAction({ symbolImage: $r('app.media.action_back'), labelText: '返回', diameter: 44, glyphSize: 22,
+        act: (): void => { if (!this.backStep()) { this.journal.back() } } }).id('toolBack')
+      Text(this.caption).fontSize(17).fontWeight(600).fontColor(ink).textAlign(TextAlign.Center)
         .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).padding({ left: 10, right: 10 })
       if (this.reportYear > 0) {
-        Image($r('app.media.action_share')).width(42).height(42).padding(11)
+        Image($r('app.media.action_share')).width(44).height(44).padding(11)
           .objectFit(ImageFit.Contain).colorFilter(iconColor(this.getUIContext(), ink))
           .backgroundColor(surface).borderRadius(22).border({ color: line, width: 0.8 })
           .id('annual').accessibilityText('年度报告').onClick((): void => this.journal.share('', this.reportYear))
       } else if (this.layoutAction) {
         Image(this.journal.tickets ? $r('app.media.grid') : $r('app.media.ticket'))
-          .width(42).height(42).padding(10).objectFit(ImageFit.Contain).colorFilter(iconColor(this.getUIContext(), ink))
+          .width(44).height(44).padding(11).objectFit(ImageFit.Contain).colorFilter(iconColor(this.getUIContext(), ink))
           .backgroundColor(surface).borderRadius(22).border({ color: line, width: 0.8 }).id('resultLayout')
           .accessibilityText(this.journal.tickets ? '切换为海报墙' : '切换为票根卡片')
           .onClick((): void => this.journal.toggleLayout())
       } else if (this.menuItems.length > 0) {
-        Image(this.menuTag === 'venueMenu' ? $r('app.media.action_sort') : $r('app.media.more')).width(42).height(42).padding(10)
+        Image(this.menuTag === 'venueMenu' ? $r('app.media.action_sort') : $r('app.media.more')).width(44).height(44).padding(11)
           .colorFilter(iconColor(this.getUIContext(), ink)).objectFit(ImageFit.Contain)
           .backgroundColor(surface).borderRadius(22).border({ color: line, width: 0.8 })
           .bindMenu(this.menuItems).accessibilityText(this.menuTag === 'venueMenu' ? '排序与搜索' : '更多').id(this.menuTag)
       } else {
-        Row().width(42)
+        Row().width(44)
       }
     }.width('100%').padding({ left: 14, right: 14 }).height(60)
   }
@@ -73,7 +74,7 @@ export struct QueryField {
         .onFocus((): void => this.editFocus(true)).onBlur((): void => this.editFocus(false))
         .onSubmit((): void => this.search())
       if (this.currentText.length > 0) {
-        Image($r('sys.media.ohos_ic_public_close')).width(36).height(36).padding(10)
+        Image($r('sys.media.ohos_ic_public_close')).width(40).height(40).padding(10)
           .colorFilter(iconColor(this.getUIContext(), muted)).id('clearQuery').accessibilityText('清空输入')
           .onClick((): void => {
             this.update('')
@@ -94,8 +95,9 @@ export struct QueryField {
       this.inputBar()
       if (this.collapsible && this.typing) {
         RoundAction({ symbolImage: $r('sys.media.ohos_ic_public_close'), labelText: '收起键盘',
+          diameter: 44, glyphSize: 20,
           act: (): void => this.getUIContext().getFocusController().clearFocus() }).id('endSearch')
       }
-    }.width('100%').padding({ left: 16, right: 16, top: 4, bottom: 4 })
+    }.width('100%').height(54).padding({ left: 16, right: 16, top: 4, bottom: 4 })
   }
 }
