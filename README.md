@@ -27,8 +27,25 @@
 
 - **收票**　从相册、相机、粘贴或系统分享接收图片。Scan Kit 定位票码，Core Vision Kit 识别文字，保存前可以逐项核对。
 - **回看**　浏览海报墙和票根，按年份、影院或城市查找场次。在「更多 → 海报列数」里分别设置窄屏和宽屏的列数。使用放映模式逐张回看，导出票根卡片和年度报告。
-- **地图**　点首页的城市数，选一座城市。在地图右上角可切换华为地图、OpenStreetMap 和离线轮廓图。选择 OpenStreetMap 后由 Photon 查找影院，地图偏好只保存在本机。
+- **地图**　点首页的城市数，选一座城市。在地图右上角可切换华为地图、OpenStreetMap 和离线轮廓图。地图偏好只保存在本机。详见[自签安装与地图服务](#自签安装与地图服务)。
 - **同步**　离线管理片库，按需连接 WebDAV。用系统文件选择器导入导出，凭据交给 Asset Store Kit 保存。
+
+## 自签安装与地图服务
+
+**自签版也能查看街道和搜索影院。** 进入城市地图，点右上角的地图名称或「华为地图未授权 · 切换」，选择「OpenStreetMap · Photon」，再点「使用并记住」。OpenStreetMap 提供街道图，Photon 负责地点检索，两者都无需华为地图授权。离线时可在轮廓图上手动落点或输入坐标。
+
+如果拿到的是影见为你的设备签好的华为地图测试包，直接安装即可，无需改包名或重新签名。
+
+### 用自己的开发者账号开通华为地图
+
+用自己的证书给 `entry-default-unsigned.hap` 签名不会继承影见的 Map Kit 授权。要独立使用华为地图，需要用自己注册的包名从源码构建。
+
+1. 用已实名认证的华为开发者账号[创建 HarmonyOS 应用](https://developer.huawei.com/consumer/cn/doc/App/agc-help-create-app-0000002247955506/)，注册一个唯一的包名。`app.yingjian.arkui` 已由影见使用。
+2. 将 [AppScope/app.json5](AppScope/app.json5) 中的 `bundleName` 改为刚注册的包名。
+3. 为该应用[开通地图服务](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/map-config-agc)，再用开发证书和测试设备[申请调试 Profile](https://developer.huawei.com/consumer/cn/doc/app/agc-help-add-debugprofile-0000001914423102/)。开通前生成的 Profile 需要重新申请。
+4. 按[源码构建步骤](#从源码构建)准备工程，在 DevEco Studio 的 Signing Configs 中选用对应的证书和新 Profile，构建签名 HAP 并安装到已登记的设备。进入城市地图，选择「华为地图」，按[真机验证说明](docs/development.md#真机签名与地图服务)检查街道图和影院检索。
+
+换包名后，系统会单独安装一份应用。原有片库和票根原图的处理见[数据与隐私](#数据与隐私)。
 
 ## 从源码构建
 
@@ -44,8 +61,6 @@ scripts/build.sh --build-mode release
 ```
 
 产物为 `entry/build/default/outputs/default/entry-default-unsigned.hap`。模拟器可用未签名包，真机需要配置应用签名。首次构建会从同级目录 `yingjian-core` 生成两种 ABI 的动态库及 ArkTS 类型声明。修改 Rust 后，在核心仓库执行 `scripts/build-harmony.sh --build-only` 再构建本项目。
-
-**自签用户如何使用地图**　用自己的证书签名不会继承影见的华为地图授权。进入一座城市后，点地图右上角的服务名称，选择「OpenStreetMap · Photon」并确认「使用并记住」，即可查看街道和搜索影院。离线时可查看轮廓图、手动落点或输入坐标。如需使用华为地图，请为自己的应用[开通 Map Kit 并配置签名](docs/development.md#真机签名与地图服务)。
 
 ## 从哪里读代码
 
