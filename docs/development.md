@@ -12,10 +12,18 @@ hdc list targets
 export OHOS_DEVICE='127.0.0.1:15226'
 devecocli device app install --device "$OHOS_DEVICE" --replace \
   "$PWD/entry/build/default/outputs/default/entry-default-unsigned.hap"
-hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.harmony -a EntryAbility
+hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.arkui -a EntryAbility
 ```
 
-`scripts/prepare.py` 从共享核心复制接口声明、动态库和主题资源。首次用 IDE 打开前先执行一次完整构建。真机安装需在 DevEco Studio 中配置签名，详见[真机复测说明](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.7/harmony-device.md)。
+`scripts/prepare.py` 从共享核心复制接口声明、动态库和主题资源。首次用 IDE 打开前先执行一次完整构建。
+
+## 真机签名与地图服务
+
+影见的包名是 `app.yingjian.arkui`。从源码构建自己的应用时，将 `AppScope/app.json5` 的 `bundleName` 改为自己在 AppGallery Connect 注册的包名，启动命令也要使用相同的包名。
+
+为对应应用[开通地图服务](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/map-config-agc)，再用开发证书和测试设备生成调试 Profile。若 Profile 早于服务开通时间，重新生成并在 DevEco Studio 的 Signing Configs 中选用新文件。签名材料仅保存在本机。安装步骤见[真机复测说明](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.7/harmony-device.md)。
+
+用[示例片库](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1/sample.json)复测时，点首页城市数进入上海，选择「华为地图」，点选五角场店，核对街道、影院标记和地址。进入北京的影院详情，点「查看或校正影院位置」验证地点检索。分店名称有变化时可从候选地址中确认位置。独立测试包使用其他包名，需单独开通服务和签名。
 
 ## 实现
 
@@ -55,9 +63,9 @@ hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.harmony -a EntryAbility
 
 ## 界面测试
 
-设置上面的 `OHOS_DEVICE` 后执行 `scripts/test-ui.sh`。UiTest 使用 `app.yingjian.harmony.uitest`，覆盖新增和连续录入、删除撤销、编辑翻页、展开中下拉和侧滑返回、海报列数与布局持久化、校正数据保留、读取保护、写入重试、按月直达、跳年与布局定位，以及日期和票价的无障碍标签。设备使用中文界面，标签测试通过 `hidumper` 读取 ArkUI 窗口树。调试测试包用 ArkUI 的 `TextInputController` 输入片名，主应用保留系统输入法。
+设置上面的 `OHOS_DEVICE` 后执行 `scripts/test-ui.sh`。UiTest 使用 `app.yingjian.arkui.uitest`，覆盖新增和连续录入、删除撤销、编辑翻页、展开中下拉和侧滑返回、海报列数与布局持久化、校正数据保留、读取保护、写入重试、按月直达、跳年与布局定位，以及日期和票价的无障碍标签。设备使用中文界面，标签测试通过 `hidumper` 读取 ArkUI 窗口树。调试测试包用 ArkUI 的 `TextInputController` 输入片名，主应用保留系统输入法。
 
-`scripts/test-ui.sh --data` 运行备份、密钥和同步专项测试。每个用例重新安装独立的 `app.yingjian.harmony.data`，通过 hdc 转发到本机临时网盘。样本从该包的 filesDir 读写，在原生表单执行确认、保存、重新打开和同步。专项包的「另存样本」和「回读文件」可通过系统选择器与主应用交换文件。发布包只含正常的文件选择入口。
+`scripts/test-ui.sh --data` 运行备份、密钥和同步专项测试。每个用例重新安装独立的 `app.yingjian.arkui.data`，通过 hdc 转发到本机临时网盘。样本从该包的 filesDir 读写，在原生表单执行确认、保存、重新打开和同步。专项包的「另存样本」和「回读文件」可通过系统选择器与主应用交换文件。发布包只含正常的文件选择入口。
 
 `scripts/test-ui.sh --discovery` 验证组合搜索、长列表返回、范围内翻页和编辑、原图筛选、手动换图、过期缓存、错误 Key 复测与片名迁移。该命令复用 `.data` 专项包，影片和图片请求由 `scripts/DeviceFilms.ets` 读取[本机样本](https://github.com/Cinema-Journal-App/cinema-journal-core/tree/main/fixtures/discovery)。主应用使用 Remote Communication Kit。
 
@@ -65,7 +73,7 @@ hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.harmony -a EntryAbility
 
 `scripts/test-ui.sh --cinemas` 复用 `.data` 测试包。覆盖院线与城市筛选、同城并入、批量改名与迁移、补填缺项、地图联动、离线落点、四城导出和接收 Android 密文后恢复自动匹配。该包用固定图片和共享核心的 Photon 响应验证地图切换、图块与标记同步移动、校正坐标和偏好留存。联网图块和华为授权另行复验。
 
-`scripts/test-ui.sh --tickets` 在独立的 `app.yingjian.harmony.tickets` 中测试补全、原图重试、别名、旋转、遮码、云端失败和取消。模拟器重放[样票与行框](https://github.com/Cinema-Journal-App/cinema-journal-core/tree/main/fixtures/tickets)，Scan Kit、图片解码、ArkUI 表单、文件读写和本机 HTTP 请求走实际实现。像素断言使用 macOS 的 Swift 和 ImageIO。该命令只重装识票专项包。
+`scripts/test-ui.sh --tickets` 在独立的 `app.yingjian.arkui.tickets` 中测试补全、原图重试、别名、旋转、遮码、云端失败和取消。模拟器重放[样票与行框](https://github.com/Cinema-Journal-App/cinema-journal-core/tree/main/fixtures/tickets)，Scan Kit、图片解码、ArkUI 表单、文件读写和本机 HTTP 请求走实际实现。像素断言使用 macOS 的 Swift 和 ImageIO。该命令只重装识票专项包。
 
 ## 性能采样
 
@@ -75,7 +83,7 @@ hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.harmony -a EntryAbility
 python3 scripts/measure.py --output build/measure.json
 ```
 
-脚本构建、安装独立 Release 包 `app.yingjian.harmony.benchmark`，分别写入 1,000 与 5,000 场合成片库，结束后卸载。每档采集三次冷启动、两种布局各六次滑动、布局切换、五次组合搜索、统计首屏和 2026 年度长图。海报墙与票根各打开详情三次，每次快翻四页后返回。结果包含首帧延迟、窗口相邻重绘间隔、布局 P95、耗时和进程 PSS。真机可用 `--hap` 指定已签名的测量包。
+脚本构建、安装独立 Release 包 `app.yingjian.arkui.benchmark`，分别写入 1,000 与 5,000 场合成片库，结束后卸载。每档采集三次冷启动、两种布局各六次滑动、布局切换、五次组合搜索、统计首屏和 2026 年度长图。海报墙与票根各打开详情三次，每次快翻四页后返回。结果包含首帧延迟、窗口相邻重绘间隔、布局 P95、耗时和进程 PSS。真机可用 `--hap` 指定已签名的测量包。
 
 要单独采集滚动明细，可用 `python3 scripts/test-project.py uitest --release` 编译。进入片库后连续滑动海报墙与横票。该包按滚动开始和停止记录窗口 `frameMetricsMeasured`，记录在测试包的 `files/scroll.txt`。`dt` 是相邻重绘的 VSYNC 间隔，`layout` 是布局耗时，单位为微秒。
 
@@ -87,7 +95,7 @@ for kind in probe sender; do
   devecocli device app install --device "$OHOS_DEVICE" --replace \
     "$PWD/build/$kind/entry/build/default/outputs/default/entry-default-unsigned.hap"
 done
-hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.harmony.sender -a EntryAbility
+hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.arkui.sender -a EntryAbility
 ```
 
 在「影见样票」分享合成图片，系统面板选「影见」。保持表单打开并再分享一次，完成或取消后自动接收下一张。可在样票应用复制图片，回到新增页点「粘贴」。单独验证底层能力时在系统面板选「影见验票」。分别确认首次接收和运行中再次接收，检查码框、文本和票面字段。联网后选择「查询北京影院」。Core Vision Kit 验证需要支持的真机，Map Kit 需为验证包完成服务开通和认证。

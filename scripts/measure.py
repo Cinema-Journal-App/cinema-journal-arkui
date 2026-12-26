@@ -12,7 +12,7 @@ from pathlib import Path
 import test_ui as ui
 
 root = Path(__file__).resolve().parents[1]
-package = 'app.yingjian.harmony.benchmark'
+package = ui.main_bundle + '.benchmark'
 app = root / 'build/benchmark/entry/build/default/outputs/default/entry-default-unsigned.hap'
 
 

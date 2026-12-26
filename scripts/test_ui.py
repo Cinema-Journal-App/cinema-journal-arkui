@@ -8,10 +8,11 @@ import time
 import unittest
 from pathlib import Path
 
-bundle = 'app.yingjian.harmony.uitest'
+root = Path(__file__).resolve().parents[1]
+main_bundle = json.loads((root / 'AppScope/app.json5').read_text())['app']['bundleName']
+bundle = main_bundle + '.uitest'
 directory = 'data/storage/el2/base/haps/entry/files'
 snapshot = directory + '/snapshot.json'
-root = Path(__file__).resolve().parents[1]
 sample = (root.parent / 'yingjian-core/docs/p1/sample.json').read_bytes()
 
 

@@ -7,7 +7,7 @@ import { RemoteTransport } from './RemoteTransport'
 import { CinemaPoint, Coordinate, fromMap, mapPosition, Venue } from './Venues'
 
 export type MapService = 'huawei' | 'osm' | 'offline'
-export const mapAgent = 'YingJian-HarmonyOS (app.yingjian.harmony; https://github.com/Cinema-Journal-App/cinema-journal-arkui)'
+export const mapAgent = 'YingJian-HarmonyOS (app.yingjian.arkui; https://github.com/Cinema-Journal-App/cinema-journal-arkui)'
 
 interface PlaceRequest {
   headers: Record<string, string>

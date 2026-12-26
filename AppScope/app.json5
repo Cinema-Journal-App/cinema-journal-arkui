@@ -1,6 +1,6 @@
 {
   "app": {
-    "bundleName": "app.yingjian.harmony",
+    "bundleName": "app.yingjian.arkui",
     "vendor": "影见",
     "configuration": "$profile:configuration",
     "versionCode": 10,

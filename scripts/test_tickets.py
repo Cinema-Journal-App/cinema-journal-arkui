@@ -8,7 +8,7 @@ from pathlib import Path
 
 from test_data import DataCase, core, ui
 
-ui.bundle = 'app.yingjian.harmony.tickets'
+ui.bundle = ui.main_bundle + '.tickets'
 photos = ui.directory + '/TicketPhotos'
 cache = ui.directory.rsplit('/', 1)[0] + '/cache'
 samples = core / 'fixtures/tickets'

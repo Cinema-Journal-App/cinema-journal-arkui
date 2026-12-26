@@ -14,7 +14,7 @@ core = ui.root.parent / 'yingjian-core'
 sys.path.insert(0, str(core / 'scripts'))
 from device_dav import device_dav
 
-ui.bundle = 'app.yingjian.harmony.data'
+ui.bundle = ui.main_bundle + '.data'
 cases = json.loads((core / 'fixtures/backup_transfer_cases.json').read_text())
 android = core / 'fixtures/device_exchange'
 

@@ -32,7 +32,7 @@
 
 ## 从源码构建
 
-最低支持 HarmonyOS 6.1.0（API 23），包名 `app.yingjian.harmony`。macOS 上准备 DevEco Studio、HarmonyOS SDK 26、DevEco CLI、Python 3 和 Rust stable。使用自定义安装路径时，将 `DEVECO_CLI_STUDIO_PATH` 设为 DevEco Studio 的 `.app` 路径。
+最低支持 HarmonyOS 6.1.0（API 23），包名 `app.yingjian.arkui`。macOS 上准备 DevEco Studio、HarmonyOS SDK 26、DevEco CLI、Python 3 和 Rust stable。使用自定义安装路径时，将 `DEVECO_CLI_STUDIO_PATH` 设为 DevEco Studio 的 `.app` 路径。
 
 ```sh
 git clone https://github.com/Cinema-Journal-App/cinema-journal-core.git yingjian-core
@@ -45,6 +45,8 @@ scripts/build.sh --build-mode release
 
 产物为 `entry/build/default/outputs/default/entry-default-unsigned.hap`。模拟器可用未签名包，真机需要配置应用签名。首次构建会从同级目录 `yingjian-core` 生成两种 ABI 的动态库及 ArkTS 类型声明。修改 Rust 后，在核心仓库执行 `scripts/build-harmony.sh --build-only` 再构建本项目。
 
+**自签用户如何使用地图**　用自己的证书签名不会继承影见的华为地图授权。进入一座城市后，点地图右上角的服务名称，选择「OpenStreetMap · Photon」并确认「使用并记住」，即可查看街道和搜索影院。离线时可查看轮廓图、手动落点或输入坐标。如需使用华为地图，请为自己的应用[开通 Map Kit 并配置签名](docs/development.md#真机签名与地图服务)。
+
 ## 从哪里读代码
 
 | 入口 | 负责内容 |
@@ -54,9 +56,11 @@ scripts/build.sh --build-mode release
 | [Library](entry/src/main/ets/model/Library.ets) · [Sync](entry/src/main/ets/model/Sync.ets) | TaskPool 调用 Rust，读写快照与合并同步 |
 | [资源准备](scripts/prepare.py) · [界面测试](scripts/test-ui.sh) | 主题、图标、离线地图、N-API 绑定与测试包 |
 
-[开发与验证指南](docs/development.md)包含模拟器安装、界面测试、屏幕适配、键盘和性能采样。使用华为地图需要为签名应用[开通 Map Kit](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/map-config-agc)。OpenStreetMap 和 Photon 无需此授权。离线时仍可浏览城市、在图上落点或输入坐标。
+[开发与验证指南](docs/development.md)包含模拟器安装、真机签名、界面测试、屏幕适配、键盘和性能采样。
 
 ## 数据与隐私
+
+旧版 `app.yingjian.harmony` 和新版 `app.yingjian.arkui` 可以并存，片库各自独立。要迁移片库，在旧版「设置」导出完整备份，再在新版导入。票根原图不会随备份或同步迁移，请保留旧版。WebDAV 凭据和识票 Key 需在新版重新填写。
 
 完整备份可能包含明文 TMDB 和 OMDb 密钥。票根原图只保存在本机。复现问题请优先使用[示例片库](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1/sample.json)，避免公开备份、票根和账号信息。
 
