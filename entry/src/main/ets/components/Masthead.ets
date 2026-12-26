@@ -1,7 +1,7 @@
 import { uiMaterial } from '@kit.ArkUI'
 import { deviceInfo } from '@kit.BasicServicesKit'
 import { Journal, themeNames } from '../model/Journal'
-import { MonthMark } from '../model/HomeFeed'
+import { MonthMark, TileLayout } from '../model/HomeFeed'
 import { YearBlock } from '../model/Library'
 import { Chevron, iconColor, themeColor, accent, ink, line, mono, muted, onAccent, serif, surface, TitleMaterial } from './Design'
 import { ReviewSwitch } from './StatsCharts'
@@ -28,6 +28,7 @@ struct Wordmark {
 @ComponentV2
 export struct Toolbar {
   @Require @Param journal: Journal
+  @Require @Param grid: TileLayout
   @Param showTitle: boolean = false
   @Param showWordmark: boolean = true
   @Event jump: (year: number) => void = () => {}
@@ -41,7 +42,7 @@ export struct Toolbar {
 
   private menuMax(): number {
     const h = this.journal.navHeightVp > 0 ? this.journal.navHeightVp : 760
-    return Math.max(300, Math.min(540, h - 130))
+    return Math.max(200, Math.min(608, h - this.journal.insets.top - this.journal.insets.bottom - 80))
   }
 
   private closeAnd(act: () => void): void {
@@ -55,10 +56,13 @@ export struct Toolbar {
   }
 
   @Builder
-  menuRow(glyph: Resource, label: string, tag: string, checked: boolean, arrow: boolean, act: () => void) {
+  menuRow(glyph: Resource, label: string, tag: string, checked: boolean, arrow: boolean, act: () => void, detail: string = '') {
     Row({ space: 12 }) {
       SymbolGlyph(glyph).fontSize(20).fontColor([ink]).accessibilityLevel('no')
       Text(label).fontSize(15).fontColor(ink).fontWeight(FontWeight.Medium).layoutWeight(1).maxLines(1)
+      if (detail) {
+        Text(detail).fontSize(13).fontColor(muted).maxLines(1)
+      }
       if (checked) {
         SymbolGlyph($r('sys.symbol.checkmark')).fontSize(18).fontColor([accent]).id('check-' + tag).accessibilityLevel('no')
       } else if (arrow) {
@@ -66,6 +70,39 @@ export struct Toolbar {
       }
     }.width('100%').height(46).padding({ left: 16, right: 16 })
     .id(tag).accessibilitySelected(checked).onClick((): void => act())
+  }
+
+  @Computed
+  get columnOptions(): number[] {
+    const counts = this.grid.wide ? [0, 3, 4, 5, 6, 7, 8] : [0, 2, 3, 4]
+    return counts.filter((n: number): boolean => n <= this.grid.limit || n === this.grid.preferred)
+  }
+
+  private columnLabel(n: number): string {
+    if (!n) { return '自动 · ' + this.grid.automatic + ' 列' }
+    return n + ' 列' + (n > this.grid.limit ? ' · 当前 ' + this.grid.limit + ' 列' : '')
+  }
+
+  @Builder
+  columnsPanel() {
+    this.menuRow($r('sys.symbol.chevron_backward'), this.grid.wide ? '宽屏海报列数' : '窄屏海报列数',
+      'columnMenuBack', false, false, (): void => { this.menuPage = 'main' })
+    this.menuDivider()
+    Repeat<number>(this.columnOptions).each((choice: RepeatItem<number>) => {
+      Row({ space: 8 }) {
+        Text(this.columnLabel(choice.item)).fontSize(15).fontColor(ink).maxLines(2).layoutWeight(1)
+        if (this.grid.preferred === choice.item) {
+          SymbolGlyph($r('sys.symbol.checkmark')).fontSize(18).fontColor([accent]).accessibilityLevel('no')
+        }
+      }.padding({ left: 48, right: 16, top: 7, bottom: 7 }).width('100%').constraintSize({ minHeight: 46 })
+      .id('posterColumns-' + choice.item).accessibilitySelected(this.grid.preferred === choice.item)
+      .onClick((): void => {
+        this.moreOpen = false
+        if (choice.item !== this.grid.preferred) { this.journal.changePosterColumns(this.grid.wide, choice.item) }
+      })
+    }).key((n: number): string => n.toString())
+    Text('窄屏和宽屏分别设置').fontSize(12).fontColor(muted).width('100%')
+      .padding({ left: 16, right: 16, top: 8, bottom: 8 })
   }
 
   @Builder
@@ -96,6 +133,11 @@ export struct Toolbar {
       const change = !this.journal.tickets
       this.closeAnd((): void => { if (change) { this.journal.toggleLayout() } })
     })
+    if (!this.journal.tickets && this.journal.library.items.length > 0) {
+      this.menuRow($r('sys.symbol.rectangle_split_3x1'), '海报列数', 'posterColumns', false, true, (): void => {
+        this.menuPage = 'columns'
+      }, this.grid.preferred ? this.grid.columns + ' 列' : '自动')
+    }
     this.menuDivider()
     this.menuRow($r('sys.symbol.calendar'), '跳转年份', 'jumpYear', false, true, (): void => {
       this.menuPage = 'years'
@@ -139,11 +181,13 @@ export struct Toolbar {
       Column() {
         if (this.menuPage === 'years') {
           this.yearsPanel()
+        } else if (this.menuPage === 'columns') {
+          this.columnsPanel()
         } else {
           this.mainMenu()
         }
       }.width('100%').padding({ top: 8, bottom: 8 })
-    }.width('100%').height(this.menuMax())
+    }.width('100%').constraintSize({ maxHeight: this.menuMax() })
     .align(Alignment.Top).scrollBar(BarState.Off)
   }
 

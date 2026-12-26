@@ -18,6 +18,7 @@ import { AccountStore, allowedEndpoint, BackupOptions, Credentials, DavConfig, e
 import { applyDocument, chooseLocation, ImportPreview, pickDocument, saveDocument } from './Transfer'
 import { applyConfig, DavRequest, editedKeys, needsPush, receive, syncProblem } from './Sync'
 import { accessibility } from '@kit.AccessibilityKit'
+import { PosterColumns } from './HomeFeed'
 
 interface StatsCacheEntry {
   data: string
@@ -54,6 +55,7 @@ export class Journal {
   readonly routes: NavPathStack = new NavPathStack()
   @Trace appearance: string = themeNames[0]
   @Trace tickets: boolean = false
+  @Trace posterColumns: PosterColumns = { compact: 0, wide: 0 }
   @Trace reduced: boolean = false
   @Trace systemReduced: boolean = false
   @Trace overlayCover: boolean = false
@@ -182,6 +184,10 @@ export class Journal {
     try {
       this.prefs = preferences.getPreferencesSync(host, { name: 'journal' })
       this.tickets = this.prefs.getSync('tickets', false) as boolean
+      this.posterColumns = {
+        compact: this.prefs.getSync('posterColumns', 0) as number,
+        wide: this.prefs.getSync('widePosterColumns', 0) as number
+      }
       this.appearance = this.prefs.getSync('appearance', themeNames[0]) as string
       this.reduced = this.prefs.getSync('reduced', false) as boolean
     } catch {
@@ -206,7 +212,7 @@ export class Journal {
     this.overlayCover = this.overlays.size > 0
   }
 
-  private async remember(key: string, value: string | boolean): Promise<void> {
+  private async remember(key: string, value: string | boolean | number): Promise<void> {
     try {
       this.prefs?.putSync(key, value)
       await this.prefs?.flush()
@@ -224,6 +230,14 @@ export class Journal {
   toggleLayout(): void {
     this.tickets = !this.tickets
     this.remember('tickets', this.tickets)
+  }
+
+  changePosterColumns(wide: boolean, count: number): void {
+    this.posterColumns = {
+      compact: wide ? this.posterColumns.compact : count,
+      wide: wide ? count : this.posterColumns.wide
+    }
+    this.remember(wide ? 'widePosterColumns' : 'posterColumns', count)
   }
 
   toggleMotion(): void {

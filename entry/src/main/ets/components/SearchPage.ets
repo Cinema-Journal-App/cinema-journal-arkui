@@ -2,7 +2,7 @@ import { common } from '@kit.AbilityKit'
 import { Journal } from '../model/Journal'
 import { Cinema, Film, YearBlock } from '../model/Library'
 import { logos } from '../model/Logos'
-import { TileLayout } from '../model/HomeFeed'
+import { GridAnchor, TileLayout } from '../model/HomeFeed'
 import { CinemaHit, SearchFilter, SearchResults } from '../model/Discovery'
 import { floatingTitle, accent, Chevron, iconColor, ink, line, muted, paper, SmallLabel, surface, themeColor, PageFocus } from './Design'
 import { QueryField, ToolHeader } from './DiscoveryParts'
@@ -61,6 +61,7 @@ export struct SearchPage {
   @Local found?: SearchResults
   @Local pending: boolean = false
   private scroller: Scroller = new Scroller()
+  private anchor: GridAnchor = new GridAnchor(this.scroller)
   private firstDisplay: boolean = true
   private timer: number = -1
   private request: number = 0
@@ -73,7 +74,8 @@ export struct SearchPage {
 
   @Computed
   get grid(): TileLayout {
-    return new TileLayout(Math.max(100, this.span), this.journal.tickets, this.scaleFactor)
+    const width = this.span - this.journal.insets.left - this.journal.insets.right
+    return new TileLayout(Math.max(100, width), this.journal.tickets, this.scaleFactor, this.journal.posterColumns)
   }
 
   @Computed
@@ -102,9 +104,17 @@ export struct SearchPage {
   }
 
   aboutToDisappear(): void {
+    this.anchor.save('')
     this.journal.unregisterReveal('search', this.revealSource)
     this.request++
     clearTimeout(this.timer)
+  }
+
+  @Monitor('span', 'scaleFactor', 'journal.tickets', 'journal.posterColumns')
+  reposition(): void {
+    if (!this.anchor.id) { return }
+    const index = this.items.findIndex((f: Film): boolean => f.record.id === this.anchor.id)
+    if (index >= 0) { this.anchor.restore(this.getUIContext(), 1 + Math.floor(index / this.grid.columns), this.grid) }
   }
 
   private revealSource = (id: string): boolean => {
@@ -128,6 +138,7 @@ export struct SearchPage {
 
   private refresh(reset: boolean = true, typing: boolean = false): void {
     const serial = ++this.request
+    if (reset) { this.anchor.save('') }
     clearTimeout(this.timer)
     if (!this.active) { this.found = undefined; this.pending = false; return }
     this.pending = true
@@ -287,11 +298,14 @@ export struct SearchPage {
                   this.journal.open(cell.item, this.items, 'found-', 'search')
                 })
             }).key((film: Film): string => film.record.id)
-          }.padding({ left: 16, right: 16, bottom: this.journal.tickets ? 18 : 22 })
+          }.padding({ left: this.grid.margin, right: this.grid.margin, bottom: this.journal.tickets ? 18 : 22 })
           .width('100%').alignItems(VerticalAlign.Top)
         }
       }).key((films: Film[]): string => films[0].record.id).virtualScroll()
     }.width('100%').layoutWeight(1).id('results').cachedCount(3).contentEndOffset(this.journal.insets.bottom + 68)
+    .onScrollIndex((first: number): void => { this.anchor.first = first })
+    .onDidScroll((_dy: number, state: ScrollState): void => this.anchor.track(state))
+    .onScrollStop((): void => this.anchor.settle(this.rows[this.anchor.first - 1]?.[0]?.record.id ?? ''))
     .scrollBar(BarState.Off).onScrollStart((): void => this.hideKeyboard())
   }
 

@@ -1,7 +1,7 @@
 import { common } from '@kit.AbilityKit'
 import { Film, YearBlock, RecordOptions } from '../model/Library'
 import { Journal } from '../model/Journal'
-import { TileLayout } from '../model/HomeFeed'
+import { GridAnchor, TileLayout } from '../model/HomeFeed'
 import { logos } from '../model/Logos'
 import { amount, changeLabel, CinemaRank, Comparison, FilmStatistics, period, Rewatch, Spend } from '../model/Statistics'
 import { floatingTitle, accent, amber, Chevron, iconColor, ink, line, mono, muted, paper, serif, surface, PageFocus } from './Design'
@@ -404,6 +404,7 @@ export struct VisitsPage {
   @Local span: number = 0
   @Local fontScale: number = 1
   private scroller: Scroller = new Scroller()
+  private anchor: GridAnchor = new GridAnchor(this.scroller)
 
   @Computed
   get items(): Film[] {
@@ -412,7 +413,10 @@ export struct VisitsPage {
   }
 
   @Computed
-  get grid(): TileLayout { return new TileLayout(this.span, this.journal.tickets, this.fontScale) }
+  get grid(): TileLayout {
+    const width = this.span - this.journal.insets.left - this.journal.insets.right
+    return new TileLayout(Math.max(100, width), this.journal.tickets, this.fontScale, this.journal.posterColumns)
+  }
 
   @Computed
   get rows(): Film[][] {
@@ -427,7 +431,15 @@ export struct VisitsPage {
   }
 
   aboutToDisappear(): void {
+    this.anchor.save('')
     this.journal.unregisterReveal('visits', this.revealSource)
+  }
+
+  @Monitor('span', 'fontScale', 'journal.tickets', 'journal.posterColumns')
+  reposition(): void {
+    if (!this.anchor.id) { return }
+    const index = this.items.findIndex((f: Film): boolean => f.record.id === this.anchor.id)
+    if (index >= 0) { this.anchor.restore(this.getUIContext(), Math.floor(index / this.grid.columns), this.grid) }
   }
 
   private revealSource = (id: string): boolean => {
@@ -455,10 +467,13 @@ export struct VisitsPage {
                       LibraryTile({ journal: this.journal, recordId: cell.item.record.id, grid: this.grid, scene: 'visits-' })
                         .id('result-' + cell.item.record.id).onClick((): void => this.journal.open(cell.item, this.items, 'visits-', 'visits'))
                     }).key((film: Film): string => film.record.id)
-                  }.width('100%').alignItems(VerticalAlign.Top).padding({ left: 16, right: 16 })
+                  }.width('100%').alignItems(VerticalAlign.Top).padding({ left: this.grid.margin, right: this.grid.margin })
                 }
               }).key((items: Film[]): string => items[0].record.id).virtualScroll()
             }.width('100%').layoutWeight(1).id('statsResults').contentEndOffset(this.journal.insets.bottom + 64)
+            .onScrollIndex((first: number): void => { this.anchor.first = first })
+            .onDidScroll((_dy: number, state: ScrollState): void => this.anchor.track(state))
+            .onScrollStop((): void => this.anchor.settle(this.rows[this.anchor.first]?.[0]?.record.id ?? ''))
           }
         }.width('100%').height('100%').alignItems(HorizontalAlign.Start)
         if (this.journal.undoable) { UndoBar({ journal: this.journal, span: this.span }) }

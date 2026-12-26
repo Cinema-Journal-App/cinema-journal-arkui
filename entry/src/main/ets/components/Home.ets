@@ -1,7 +1,7 @@
 import { LengthMetrics } from '@kit.ArkUI'
 import { common } from '@kit.AbilityKit'
 import { Journal } from '../model/Journal'
-import { FeedRow, HomeFeed, MonthMark, TileLayout } from '../model/HomeFeed'
+import { FeedRow, GridAnchor, HomeFeed, MonthMark, TileLayout } from '../model/HomeFeed'
 import { Film, spokenSummary } from '../model/Library'
 import { EmptyLibrary, Masthead, Toolbar, YearHeading } from './Masthead'
 import { PosterTile } from './Poster'
@@ -26,16 +26,15 @@ export struct Home {
   private scroller: Scroller = new Scroller()
   private first: number = 0
   private last: number = 0
-  private anchorId: string = ''
+  private anchor: GridAnchor = new GridAnchor(this.scroller)
   private hideTimer: number = -1
-  private repositionTimer: number = -1
 
   @Computed
   get headerHeight(): number { return this.journal.insets.top + 60 }
 
   @Computed
   get feed(): HomeFeed {
-    return new HomeFeed(this.journal.library, this.span, this.journal.tickets, this.fontScale)
+    return new HomeFeed(this.journal.library, this.span, this.journal.tickets, this.fontScale, this.journal.posterColumns)
   }
 
   aboutToAppear(): void {
@@ -44,7 +43,7 @@ export struct Home {
 
   aboutToDisappear(): void {
     clearTimeout(this.hideTimer)
-    clearTimeout(this.repositionTimer)
+    this.anchor.save('')
     this.journal.unregisterReveal('home', this.revealSource)
   }
 
@@ -58,7 +57,7 @@ export struct Home {
     if (node && node.isAttached()) {
       if (!canMinimalReveal(ui, 'wall-' + id, 'feed', this.headerHeight, 32)) { return false }
       if (!minimalRevealScroll(ui, this.scroller, 'wall-' + id, 'feed', this.headerHeight, '', 32)) { return false }
-      this.anchorId = id
+      this.anchor.save(id, this.headerHeight)
       return true
     }
     // List 与 HomeFeed 的行号均包含第 0 行推荐卡。只在详情盖住底页时露出紧邻的虚拟行。
@@ -68,13 +67,12 @@ export struct Home {
     } else {
       this.scroller.scrollToIndex(row, false, ScrollAlign.END)
     }
-    this.anchorId = id
+    this.anchor.save(id, this.headerHeight)
     return true
   }
 
-  @Monitor('journal.anchor', 'journal.tickets', 'span', 'fontScale')
-  reposition(): void {
-    clearTimeout(this.repositionTimer)
+  @Monitor('journal.anchor')
+  revealRecord(): void {
     const requested = this.journal.anchor
     if (requested) {
       const row = this.feed.index.get(requested)
@@ -82,21 +80,17 @@ export struct Home {
       if (row !== undefined && (row < this.first || row > this.last)) {
         this.jumpToRow(row)
       }
-      return
     }
-    const targetId = this.anchorId
-    if (!targetId) { return }
-    // 布局切换/字号/宽度变更时延后到 List 与 Repeat.virtualScroll 完成当帧重建后再按需定位，
-    // 避免同帧 scrollToIndex 与列数突变叠加导致 ListItem eventHub 锁死。
-    this.repositionTimer = setTimeout((): void => {
-      const targetRow = this.feed.index.get(targetId)
-      if (targetRow !== undefined && (targetRow < this.first || targetRow > this.last)) {
-        this.jumpToRow(targetRow)
-      }
-    }, 48)
+  }
+
+  @Monitor('journal.tickets', 'journal.posterColumns', 'span', 'fontScale')
+  reposition(): void {
+    this.anchor.restore(this.getUIContext(), this.feed.index.get(this.anchor.id) ?? -1, this.feed, this.headerHeight)
   }
 
   private jumpToRow(row: number): void {
+    const id = row === 0 ? '' : this.feed.rows[row - 1]?.ids[0] ?? this.feed.rows[row]?.ids[0] ?? ''
+    this.anchor.save(id, this.headerHeight)
     this.scroller.scrollToIndex(row, false, ScrollAlign.START,
       { extraOffset: LengthMetrics.vp(row === 0 ? 0 : -this.headerHeight) })
   }
@@ -105,11 +99,6 @@ export struct Home {
     this.first = first
     this.last = last
     this.scrolled = first > 0
-    if (first > 0) {
-      this.anchorId = this.feed.rows[first - 1]?.ids[0] ?? this.feed.rows[first]?.ids[0] ?? ''
-    } else {
-      this.anchorId = ''
-    }
     if (!this.dragLabel) {
       const bottom = last === this.feed.rows.length
       this.thumb = bottom ? 1 : first / Math.max(1, this.feed.rows.length)
@@ -123,6 +112,8 @@ export struct Home {
   }
 
   private fadeRail(): void {
+    const row = this.first && !this.feed.rows[this.first - 1]?.ids.length ? this.first + 1 : this.first
+    this.anchor.settle(this.feed.rows[row - 1]?.ids[0] ?? '', row)
     clearTimeout(this.hideTimer)
     this.hideTimer = setTimeout((): void => { this.showTimeline = false }, 1800)
   }
@@ -234,7 +225,7 @@ export struct Home {
                     }))
                 }).key((id: string): string => id)
               }.width('100%').alignItems(VerticalAlign.Top)
-              .padding({ left: 16, right: 16, top: row.item.first ? 0 : this.journal.tickets ? 18 : 22 })
+              .padding({ left: this.feed.margin, right: this.feed.margin, top: row.item.first ? 0 : this.journal.tickets ? 18 : 22 })
             }
           }
         }).key((row: FeedRow): string => row.key).virtualScroll()
@@ -242,13 +233,14 @@ export struct Home {
     .contentEndOffset(this.journal.insets.bottom + 112)
     .edgeEffect(EdgeEffect.Spring).id('feed')
     .onScrollIndex((first: number, last: number): void => this.visibleRows(first, last))
+    .onDidScroll((_dy: number, state: ScrollState): void => this.anchor.track(state))
     .onScrollStart((): void => this.showRail()).onScrollStop((): void => this.fadeRail())
   }
 
   @Builder
   header() {
     Column() {
-      Toolbar({ journal: this.journal, showTitle: this.scrolled,
+      Toolbar({ journal: this.journal, grid: this.feed, showTitle: this.scrolled,
         showWordmark: this.span >= 292 + 112 * this.fontScale, jump: (year: number): void => {
           this.jumpToRow(this.feed.headers.get(year) ?? 0)
         } })

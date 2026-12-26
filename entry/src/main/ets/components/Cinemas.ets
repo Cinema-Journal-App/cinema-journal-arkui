@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit'
 import { Journal } from '../model/Journal'
+import { GridAnchor, TileLayout } from '../model/HomeFeed'
 import { Film, spokenSummary } from '../model/Library'
 import { logos } from '../model/Logos'
 import { CinemaEdit, CinemaPreview, Footprint, Frequency, Proposal, SoundMark, Venue, VenueDesk, VenueFilter,
@@ -540,6 +541,7 @@ struct CinemaDetail {
   @Local private widthVp: number = 400
   @Local private scaleFactor: number = 1
   private scroller: Scroller = new Scroller()
+  private anchor: GridAnchor = new GridAnchor(this.scroller)
 
   @Computed
   get movies(): Film[] {
@@ -548,14 +550,14 @@ struct CinemaDetail {
   }
 
   @Computed
-  get columns(): number { return Math.max(1, Math.floor((this.widthVp - 26) / (116 * this.scaleFactor))) }
+  get grid(): TileLayout { return new TileLayout(this.widthVp, false, this.scaleFactor, this.journal.posterColumns) }
 
   @Computed
   get rows(): FilmRow[] {
     const list: FilmRow[] = []
     let current: FilmRow = { year: 0, movies: [] }
     for (const movie of this.movies) {
-      if (movie.viewingYear !== current.year || current.movies.length >= this.columns) {
+      if (movie.viewingYear !== current.year || current.movies.length >= this.grid.columns) {
         current = { year: movie.viewingYear, movies: [] }
         list.push(current)
       }
@@ -641,7 +643,15 @@ struct CinemaDetail {
   }
 
   aboutToDisappear(): void {
+    this.anchor.save('')
     this.journal.unregisterReveal('cinema', this.revealSource)
+  }
+
+  @Monitor('widthVp', 'scaleFactor', 'journal.posterColumns')
+  reposition(): void {
+    if (!this.anchor.id) { return }
+    const row = this.rows.findIndex((r: FilmRow): boolean => r.movies.some((f: Film): boolean => f.record.id === this.anchor.id))
+    if (row >= 0) { this.anchor.restore(this.getUIContext(), row + 1, this.grid) }
   }
 
   private revealSource = (id: string): boolean => {
@@ -665,10 +675,10 @@ struct CinemaDetail {
                     .fontSize(12).fontColor(muted).margin({ bottom: 4 })
                 }.alignItems(VerticalAlign.Bottom).margin({ top: 14, bottom: 10 })
               }
-              Row({ space: 14 }) {
+              Row({ space: this.grid.gap }) {
                 Repeat<Film>(row.item.movies).each((film: RepeatItem<Film>) => {
                   PosterTile({ film: film.item, marker: 'venue-' + film.item.record.id,
-                    lifted: this.journal.lifting === 'venue-' + film.item.record.id, tileWidth: (this.widthVp - 26) / this.columns - 14 })
+                    lifted: this.journal.lifting === 'venue-' + film.item.record.id, tileWidth: this.grid.tile })
                     .accessibilityGroup(true).accessibilityText(spokenSummary(film.item))
                     .id('result-' + film.item.record.id).onClick((): void => this.journal.open(film.item, this.movies, 'venue-', 'cinema'))
                 }).key((film: Film): string => film.record.id)
@@ -676,7 +686,11 @@ struct CinemaDetail {
             }.alignItems(HorizontalAlign.Start).width('100%').margin({ bottom: 14 })
           }
         })
-      }.layoutWeight(1).width('100%').padding({ left: 20, right: 20, top: 6 }).contentEndOffset(this.journal.insets.bottom + 28).id('cinemaRecords')
+      }.layoutWeight(1).width('100%').padding({ left: this.grid.margin, right: this.grid.margin, top: 6 })
+      .contentEndOffset(this.journal.insets.bottom + 28).id('cinemaRecords')
+      .onScrollIndex((first: number): void => { this.anchor.first = first })
+      .onDidScroll((_dy: number, state: ScrollState): void => this.anchor.track(state))
+      .onScrollStop((): void => this.anchor.settle(this.rows[this.anchor.first - 1]?.movies[0]?.record.id ?? ''))
     }.width('100%').height('100%').onAreaChange((old: Area, area: Area): void => {
       this.widthVp = Number(area.width)
       this.scaleFactor = Math.max(1, (this.getUIContext().getHostContext() as common.UIAbilityContext).config.fontSizeScale ?? 1)

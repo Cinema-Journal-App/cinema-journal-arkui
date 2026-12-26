@@ -127,8 +127,8 @@ class DeviceCase(unittest.TestCase):
                 ids2 = {v.get('id') for v in self.dump()}
                 if 'layout-tickets' in ids2 and 'layout-wall' in ids2:
                     return
-            elif 'yearMenuBack' in ids and 'layout-tickets' not in ids:
-                self.tap('yearMenuBack')
+            elif 'yearMenuBack' in ids or 'columnMenuBack' in ids:
+                self.tap('yearMenuBack' if 'yearMenuBack' in ids else 'columnMenuBack')
                 time.sleep(0.35)
                 continue
             self.tap('more')
@@ -426,6 +426,41 @@ class Journal(DeviceCase):
         self.assertFalse(any(v['id'] == 'detailFlyingPoster' for v in self.dump()), '不可见来源退出后残留飞行封面')
         after_y = center(self.find('counts'))[1]
         self.assertLess(abs(after_y - before_y), 8, '不可见来源退出导致底页位置跳动')
+
+    def test_poster_columns(self):
+        self.reset()
+        self.openMore()
+        self.tap('layout-wall')
+        self.openMore()
+        self.tap('posterColumns')
+        self.find('posterColumns-0')
+        options = {v['id'] for v in self.dump() if v.get('id', '').startswith('posterColumns-')}
+        count = 2 if 'posterColumns-2' in options else 5
+        choice = f'posterColumns-{count}'
+        self.assertIn(choice, options)
+        self.tap(choice)
+        try:
+            for restart in (False, True):
+                if restart:
+                    self.stop()
+                    self.start()
+                self.find('film-p01')
+                time.sleep(.5)
+                cards = {v['id']: center(v) for v in self.dump() if v.get('id', '').startswith('film-')}
+                row = [key for key, (_, y) in cards.items() if y == cards['film-p01'][1]]
+                self.assertCountEqual(row, [f'film-p{i:02}' for i in range(1, count + 1)])
+            self.openMore()
+            self.tap('layout-tickets')
+            self.openMore()
+            self.assertFalse(any(v.get('id') == 'posterColumns' for v in self.dump()))
+        finally:
+            self.openMore()
+            self.tap('layout-wall')
+            self.openMore()
+            self.tap('posterColumns')
+            selected = self.find(choice)['selected']
+            self.tap('posterColumns-0')
+            self.assertEqual(selected, 'true')
 
     def test_year_jump_and_layout_anchor(self):
         self.reset()
