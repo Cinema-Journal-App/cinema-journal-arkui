@@ -17,13 +17,13 @@
 打开观影地图，选一座城市，找回在那里看过的电影。影见使用 ArkUI 原生界面，适配手机、折叠屏和平板。片库从空白开始，第一场只填片名也能保存。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/harmony-ticket.png" width="29%" alt="场次与票根信息">
+  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/harmony-wall.webp" width="29%" alt="按时间排列的海报墙，有《银河漫游》《雾港来信》和《夏日终曲》">
   &nbsp;
-  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/harmony-screening.png" width="29%" alt="放映模式中的电影轮播">
+  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/harmony-detail.webp" width="29%" alt="《雾港来信》上海场的海报和票根，记录了影院、座位和观后感">
   &nbsp;
-  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/harmony-map.png" width="29%" alt="按城市查看观影地图">
+  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/harmony-screening.webp" width="29%" alt="放映模式里居中的《夏日终曲》海报和两侧相邻场次的海报">
 </p>
-<p align="center"><sub>场次详情　 /　 放映模式　 /　 观影地图</sub></p>
+<p align="center"><sub>海报墙　 /　 场次详情　 /　 放映模式</sub></p>
 
 - **收票**　从相册、相机、粘贴或系统分享接收图片。Scan Kit 定位票码，Core Vision Kit 识别文字，保存前可以逐项核对。
 - **回看**　浏览海报墙和票根，按年份、影院或城市查找场次。在「更多 → 海报列数」里分别设置窄屏和宽屏的列数。使用放映模式逐张回看，导出票根卡片和年度报告。
