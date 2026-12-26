@@ -1,4 +1,3 @@
-import displaySync from '@ohos.graphics.displaySync'
 import { common } from '@kit.AbilityKit'
 import { AnimatorResult, LengthMetrics, window } from '@kit.ArkUI'
 import { KeyCode } from '@kit.InputKit'
@@ -55,12 +54,11 @@ export struct ScreeningPage {
   private hideAfterDrag: boolean = false
   private controlsSeq: number = 0
   private dragOrigin: number = 0
-  private vsync?: displaySync.DisplaySync
   private clockRunning: boolean = false
   private posVelocity: number = 0
   private springTarget: number = 0
   private lastTickMs: number = 0
-  private frameCb = (info: displaySync.IntervalInfo): void => { this.onPosFrame() }
+  private frameCb = (): void => { this.onPosFrame() }
 
   aboutToAppear(): void {
     this.playing = !this.journal.reading
@@ -112,11 +110,6 @@ export struct ScreeningPage {
 
   aboutToDisappear(): void {
     this.leave()
-    if (this.vsync) {
-      try { this.vsync.off('frame', this.frameCb) }
-      catch { console.warn('放映帧回调解绑忽略') }
-      this.vsync = undefined
-    }
     this.journal.reel = []
   }
 
@@ -326,18 +319,14 @@ export struct ScreeningPage {
 
   private startPosClock(): void {
     if (this.clockRunning) { return }
-    if (!this.vsync) {
-      this.vsync = displaySync.create()
-      this.vsync.on('frame', this.frameCb)
-    }
     this.lastTickMs = Date.now()
-    this.vsync.start()
+    this.journal.frames.start(this.frameCb)
     this.clockRunning = true
   }
 
   private stopPosClock(): void {
-    if (this.vsync && this.clockRunning) {
-      this.vsync.stop()
+    if (this.clockRunning) {
+      this.journal.frames.stop(this.frameCb)
       this.clockRunning = false
     }
     this.posVelocity = 0

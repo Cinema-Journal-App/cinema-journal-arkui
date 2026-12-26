@@ -1,5 +1,6 @@
 import { common, ConfigurationConstant } from '@kit.AbilityKit'
 import { WindowInsets } from './WindowLayout'
+import { MotionClock } from './MotionClock'
 import { preferences } from '@kit.ArkData'
 import { Change, Cinema, Deleted, Draft, Edition, Film, Library, LibraryStore, localDay, Movie, PosterMatch, Prepared, RecordOptions } from './Library'
 import { CinemaEdit, CinemaPreview, Venue, VenueDesk, VenueFilter, VenueTask, CinemaPoint,
@@ -61,9 +62,11 @@ export class Journal {
   @Trace overlayCover: boolean = false
   @Trace activeRoute: string = ''
   @Trace detailOpening: boolean = false
+  @Trace detailBarVisible: boolean = false
   @Trace navWidthVp: number = 0
   @Trace navHeightVp: number = 0
   readonly insets: WindowInsets = new WindowInsets()
+  readonly frames: MotionClock = new MotionClock()
 
   @Computed
   get motionReduced(): boolean { return this.reduced || this.systemReduced }
@@ -196,6 +199,7 @@ export class Journal {
       }
       this.appearance = this.prefs.getSync('appearance', themeNames[0]) as string
       this.reduced = this.prefs.getSync('reduced', false) as boolean
+      this.frames.setFull(this.prefs.getSync('preferFullRefreshRate', false) as boolean)
     } catch {
       console.warn('无法读取显示偏好，使用默认布局')
     }
@@ -249,6 +253,11 @@ export class Journal {
   toggleMotion(): void {
     this.reduced = !this.reduced
     this.remember('reduced', this.reduced)
+  }
+
+  preferFullRefreshRate(on: boolean): void {
+    this.frames.setFull(on)
+    this.remember('preferFullRefreshRate', on)
   }
 
   private async publish(seed: number, change?: Change): Promise<Edition> {
@@ -852,6 +861,7 @@ export class Journal {
 
   dispose(): void {
     this.disposed = true
+    this.frames.dispose()
     if (this.animReduceCallback) {
       try { accessibility.offAnimationReduceStateChange(this.animReduceCallback) } catch {}
       this.animReduceCallback = undefined

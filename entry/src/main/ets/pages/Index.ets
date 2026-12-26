@@ -37,6 +37,7 @@ struct Index {
 
   onPageShow(): void {
     this.journal.foreground = true
+    this.journal.frames.setActive(true)
     this.journal.onActive()
     this.journal.refresh()
     this.ticker = setInterval((): void => { this.journal.refresh() }, 60000)
@@ -44,6 +45,7 @@ struct Index {
 
   onPageHide(): void {
     this.journal.foreground = false
+    this.journal.frames.setActive(false)
     clearInterval(this.ticker)
   }
 

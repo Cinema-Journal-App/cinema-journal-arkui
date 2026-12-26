@@ -245,6 +245,7 @@ export struct Home {
         showWordmark: this.span >= 292 + 112 * this.fontScale, jump: (year: number): void => {
           this.jumpToRow(this.feed.headers.get(year) ?? 0)
         } })
+        .opacity(this.journal.detailBarVisible ? 0 : 1)
     }.width('100%').padding(this.journal.insets.topAndSides)
     .attributeModifier(new PageFocus(this.journal.openForms > 0))
   }
@@ -307,6 +308,7 @@ export struct Home {
     .title({ builder: this.header, height: this.headerHeight }, floatingTitle).titleMode(NavigationTitleMode.Mini).hideBackButton(true)
     .width('100%').height('100%').backgroundColor(paper)
     .onAreaChange((oldArea: Area, area: Area): void => {
+      if (this.journal.navWidthVp !== Number(area.width)) { this.journal.frames.updateScreen() }
       this.journal.navWidthVp = Number(area.width)
       this.journal.navHeightVp = Number(area.height)
     })

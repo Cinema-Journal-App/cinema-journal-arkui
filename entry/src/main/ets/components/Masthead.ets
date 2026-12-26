@@ -25,6 +25,36 @@ struct Wordmark {
   }
 }
 
+export type HomeSlot = 'stats' | 'search' | 'sync' | 'more'
+
+@ComponentV2
+export struct HomeGlyph {
+  @Require @Param journal: Journal
+  @Require @Param slot: HomeSlot
+
+  build() {
+    Stack() {
+      if (this.slot === 'stats' || this.slot === 'search') {
+        SymbolGlyph(this.slot === 'stats' ? $r('sys.symbol.histogram') : $r('sys.symbol.magnifyingglass'))
+          .fontSize(22).fontColor([$r('sys.color.icon_primary')])
+      } else if (this.slot === 'more') {
+        Text('⋯').fontSize(24).fontWeight(FontWeight.Bold).maxFontScale(1).maxLines(1).fontColor($r('sys.color.icon_primary'))
+      } else if (this.journal.syncing) {
+        LoadingProgress().width(21).height(21).color(accent)
+      } else {
+        SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(20).fontColor([$r('sys.color.icon_primary')])
+          .accessibilityLevel('no')
+        if (this.journal.syncError) {
+          Text('!').fontSize(11).fontWeight(FontWeight.Bold).fontColor(Color.White).textAlign(TextAlign.Center)
+            .backgroundColor('#BE3530').width(14).height(14).borderRadius(7).offset({ x: 9, y: -7 })
+        } else if (this.journal.pending) {
+          Row().width(7).height(7).borderRadius(4).backgroundColor(accent).offset({ x: 9, y: -7 })
+        }
+      }
+    }.width(44).height(44).accessibilityLevel('no-hide-descendants')
+  }
+}
+
 @ComponentV2
 export struct Toolbar {
   @Require @Param journal: Journal
@@ -230,18 +260,7 @@ export struct Toolbar {
   @Builder
   syncAction() {
     Stack() {
-      if (this.journal.syncing) {
-        LoadingProgress().width(21).height(21).color(accent)
-      } else {
-        SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(20).fontColor([$r('sys.color.icon_primary')])
-          .accessibilityLevel('no')
-        if (this.journal.syncError) {
-          Text('!').fontSize(11).fontWeight(FontWeight.Bold).fontColor(Color.White).textAlign(TextAlign.Center)
-            .backgroundColor('#BE3530').width(14).height(14).borderRadius(7).offset({ x: 9, y: -7 })
-        } else if (this.journal.pending) {
-          Row().width(7).height(7).borderRadius(4).backgroundColor(accent).offset({ x: 9, y: -7 })
-        }
-      }
+      HomeGlyph({ journal: this.journal, slot: 'sync' })
     }.width(44).height(44).id('homeSync').accessibilityText(this.syncLabel())
     .onClick((): void => {
       if (!this.journal.keys.sync || this.journal.syncError || this.journal.syncing) { this.journal.panel('sync') }
@@ -254,8 +273,7 @@ export struct Toolbar {
     Row() {
       if (this.journal.library.items.length > 0) {
         Row() {
-          SymbolGlyph($r('sys.symbol.histogram')).fontSize(22).fontColor([$r('sys.color.icon_primary')])
-            .accessibilityLevel('no')
+          HomeGlyph({ journal: this.journal, slot: 'stats' })
         }.width(44).height(44).justifyContent(FlexAlign.Center).borderRadius(22)
         .attributeModifier(new TitleMaterial(this.journal.motionReduced))
         .id('stats').accessibilityText('观影统计').onClick((): void => this.journal.panel('stats'))
@@ -266,15 +284,13 @@ export struct Toolbar {
       Row() {
         if (this.journal.library.items.length > 0) {
           Stack() {
-            SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(22).fontColor([$r('sys.color.icon_primary')])
-              .accessibilityLevel('no')
+            HomeGlyph({ journal: this.journal, slot: 'search' })
           }.width(44).height(44).id('search').accessibilityText('搜索与筛选')
             .onClick((): void => this.journal.panel('search'))
         }
         this.syncAction()
         Stack() {
-          Text('⋯').fontSize(24).fontWeight(FontWeight.Bold).maxFontScale(1).maxLines(1).fontColor($r('sys.color.icon_primary'))
-            .accessibilityLevel('no')
+          HomeGlyph({ journal: this.journal, slot: 'more' })
         }.width(44).height(44)
           .id('more').accessibilityText('更多')
           .onClick((): void => {

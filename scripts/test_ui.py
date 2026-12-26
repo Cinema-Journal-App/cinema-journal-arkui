@@ -278,6 +278,26 @@ class Journal(DeviceCase):
                   if (v.get('id') or '').startswith('wall-') and str(v.get('opacity', v.get('Opacity', '1'))) == '0']
         self.assertEqual(lifted, [], f'返回后来源卡仍处于隐藏态: {lifted}')
 
+    def test_reopen_during_return(self):
+        self.reset()
+        self.openMore()
+        self.tap('layout-wall')
+        time.sleep(.5)
+        same = center(self.find('film-p01'))
+        other = center(self.find('film-p02'))
+        self.tap('film-p01')
+        self.find('1 / 36')
+        bx, by = center(self.find('back'))
+        for (x, y), number in [(same, 1), (other, 2)]:
+            time.sleep(.6)
+            shell(f'uitest uiInput click {bx} {by}; sleep .1; uitest uiInput click {x} {y}')
+            time.sleep(.75)
+            self.assertEqual(self.find('pageNumber')['text'], f'{number} / 36')
+            self.assertFalse(any(v.get('id') == 'detailFlyingPoster' for v in self.dump()))
+        self.tap('back')
+        self.wait_detail_closed()
+        self.assertFalse(any(v.get('id') == 'detailStage' for v in self.dump()))
+
     def test_tap_return_during_ticket_entry(self):
         self.reset()
         self.openMore()
@@ -361,12 +381,53 @@ class Journal(DeviceCase):
         scrolled = center(self.find('title-p01'))[1]
         self.assertLess(scrolled, start - 60)
         # 连翻两次让第一场离开三页窗口，再从第三场退回。
-        left, right = x0 + 90, x1 - 90
+        # 正文内右滑翻页，左侧 36 vp 内的右滑是返回。
+        left, right = x0 + (x1 - x0) // 5, x1 - 90
         for a, b, number in [(right, left, 2), (right, left, 3), (left, right, 2), (left, right, 1)]:
             event('swipe', a, y, b, y, 2200)
             self.find(f'{number} / 36')
             time.sleep(.4)
         self.assertAlmostEqual(center(self.find('title-p01'))[1], scrolled, delta=4)
+
+    def test_detail_edge_back(self):
+        self.reset()
+        self.tap('film-p02')
+        self.find('2 / 36')
+        time.sleep(.55)
+        x, y = center(self.find('details'))
+        left, _, right, _ = map(int, re.findall(r'-?\d+', self.find('back')['bounds']))
+        button = right - left
+        edge = button * 2 // 3
+        event('swipe', edge, y, edge + button, y, 450)
+        time.sleep(.45)
+        self.find('2 / 36')
+        self.assertFalse(any(v['id'] == 'detailFlyingPoster' for v in self.dump()))
+        event('swipe', edge, y, x, y, 1600)
+        self.wait_detail_closed()
+        self.assertFalse(any(v['id'] == 'detailStage' for v in self.dump()))
+        self.find('film-p02')
+
+    def test_pull_from_header_after_scrolling(self):
+        self.reset()
+        self.tap('film-p01')
+        self.find('1 / 36')
+        time.sleep(.55)
+        x, y = center(self.find('details'))
+        _, top, _, bottom = map(int, re.findall(r'-?\d+', self.find('back')['bounds']))
+        height = bottom - top
+        before = center(self.find('title-p01'))[1]
+        event('swipe', x, y, x, y - 3 * height, 650)
+        time.sleep(.6)
+        self.assertLess(center(self.find('title-p01'))[1], before - height)
+        # 在正文内向下滑只会滚动正文，从固定顶栏下拉才返回。
+        event('swipe', x, y, x, y + height, 450)
+        time.sleep(.55)
+        self.assertLess(center(self.find('title-p01'))[1], before)
+        bar = (top + bottom) // 2
+        event('swipe', x, bar, x, bar + 4 * height, 2100)
+        self.wait_detail_closed()
+        self.assertFalse(any(v['id'] == 'detailStage' for v in self.dump()))
+        self.find('film-p01')
 
     def test_pull_keeps_visible_home_still_after_paging(self):
         self.reset()
@@ -413,7 +474,7 @@ class Journal(DeviceCase):
         if self.find('pageNumber')['text'] == first_page:
             box = self.find('details')['bounds']
             l, t, r, b = map(int, re.findall(r'-?\d+', box))
-            event('swipe', l + 90, (t + b) // 2, r - 90, (t + b) // 2, 2200)
+            event('swipe', l + (r - l) // 5, (t + b) // 2, r - 90, (t + b) // 2, 2200)
             time.sleep(0.5)
         self.assertNotEqual(self.find('pageNumber')['text'], first_page, '横翻后场次页码未变化')
         self.tap('back')

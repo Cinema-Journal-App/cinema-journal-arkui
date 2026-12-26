@@ -109,6 +109,26 @@ export struct SettingsPanel {
               PanelChoice({ labels: themeNames, chosen: this.journal.appearance, idPrefix: 'theme',
                 selectOption: (name: string): void => this.journal.changeTheme(name) })
             }.panelCard().padding(8)
+            PanelHeading({ caption: '高级' })
+            Column() {
+              if (this.journal.frames.maximum > 60) {
+                SettingSwitch({ caption: '尽可能跑满 ' + this.journal.frames.maximum + ' Hz', switchId: 'fullRefreshRate',
+                  active: this.journal.frames.full, change: (on: boolean): void => this.journal.preferFullRefreshRate(on) })
+                if (this.journal.frames.full) {
+                  SettingLine()
+                  SettingRow({ caption: '当前回调频率', rowId: 'measuredRefreshRate',
+                    detailText: this.journal.frames.measured ? '约 ' + this.journal.frames.measured + ' Hz' : '采样中…' })
+                    .onVisibleAreaChange([0], (visible: boolean): void => this.journal.frames.sample(visible))
+                    .onDisAppear((): void => this.journal.frames.sample(false))
+                }
+              } else {
+                SettingRow({ caption: '当前屏幕最高刷新率', rowId: 'maxRefreshRate',
+                  detailText: this.journal.frames.maximum + ' Hz' })
+              }
+            }.panelCard()
+            if (this.journal.frames.maximum > 60) {
+              PanelHint({ caption: '默认只在动画期间请求高刷新率。开启后会在前台持续请求最高刷新率，耗电量增加，切到后台自动暂停。实际帧率由系统调节。' })
+            }
             PanelHeading({ caption: '关于' })
             Column() {
               SettingRow({ caption: '观影记录', rowId: 'recordCount', detailText: this.journal.library.items.length + ' 场' })
@@ -172,7 +192,7 @@ export struct ImportPanel {
 }
 
 @ComponentV2
-struct DavSwitch {
+struct SettingSwitch {
   @Require @Param caption: string
   @Require @Param switchId: string
   @Require @Param active: boolean
@@ -246,10 +266,10 @@ export struct SyncPanel {
               update: (s: string): void => { this.phrase = s } }).backgroundColor(surface).borderRadius(24)
             PanelHint({ caption: '所有设备使用同一口令。口令只在本地加解密，遗失后无法恢复网盘数据。' })
             Column() {
-              DavSwitch({ caption: '自动同步', switchId: 'autoSync', active: this.auto,
+              SettingSwitch({ caption: '自动同步', switchId: 'autoSync', active: this.auto,
                 change: (on: boolean): void => { this.auto = on } })
               SettingLine()
-              DavSwitch({ caption: '同步 TMDB / OMDb Key', switchId: 'syncKeys', active: this.includeKeys,
+              SettingSwitch({ caption: '同步 TMDB / OMDb Key', switchId: 'syncKeys', active: this.includeKeys,
                 change: (on: boolean): void => { this.includeKeys = on } })
             }.panelCard().margin({ top: 18 })
             PanelHint({ caption: '自动同步会在打开应用、回到前台或修改记录后运行。开启 Key 同步后，修改和清空会同步到其他设备。关闭后保留网盘已有的 Key。' })

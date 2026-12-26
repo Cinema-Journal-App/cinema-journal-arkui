@@ -28,7 +28,8 @@ hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.harmony -a EntryAbility
 - `FormSheet` 统一处理表单的进退场。手机上全屏表单从底部进出，宽屏表单居中淡入淡出，嵌套时共用一层遮罩。普通子页从侧面进出。「减少动态效果」关闭这两类转场。
 - `StatsPage` 点选年份时同步切换标签和正文，横滑翻页和窗口缩放时保持选中年份可见。页面按年份创建，按可见范围排版榜单和日历。`model/Statistics.ets` 在 TaskPool 调用 Rust 的 `computeStats`，按榜单中各影院的最近观影日期选取标识。影院、二刷榜和具体日期都可下钻。
 - `ShareArt` 在离屏画布排版，`Share` 使用 Image Kit 输出 1200 像素宽的 PNG。切换样式保留预览位置，横竖版按各自宽高比交接。当前图片解码后启用 SaveButton 和 Share Kit，保存与分享使用预览中的同一文件。
-- `Detail` 和 `TicketMotion` 按场次匹配来源并保留各页滚动位置。票根副券撕开淡出，纸面铺满后原票复位。顶栏和正文共用下拉手势，展开中也能从当前画面开始拖动。首帧只排版当前场次，后续逐帧挂载相邻页。来源不可见时短距离淡出，开启「减少动态效果」时直接切换。
+- `Detail` 和 `TicketMotion` 以场次海报框为基准，同步缩放背景和海报。票根先撕开副券，封面按实时宽高比裁切。首页和详情的标题栏按钮在原位切换，页码随手势淡出。正文、影片资料和相邻页分帧排版。左缘 36 vp 内右滑返回，其他位置横滑翻页。详情展开时也能下拉，正文滚动后仍可从顶部下拉。收回时跟踪原海报，落点不可见时在原处淡出。「减少动态效果」直接切换页面。
+- `model/MotionClock.ets` 为详情和放映共用显示时钟。默认在动画结束后停止请求。支持高刷新率的设备可在「设置 → 高级」选择尽可能跑满屏幕最高刷新率，前台持续请求，后台暂停。设置页显示的是时钟回调频率，系统根据设备状态调节实际刷新率。
 - `ScreeningPage` 仅在前台放映时计时、保持常亮。键盘和触摸共用当前放映位置。翻面按实际转角切换海报和票根，再次点按从当前角度折返。放映和详情按横向滑动距离混合相邻海报的背景色。
 - `FilmSection` 显示影片资料和评分，点海报进入 `PosterChooser`。`FilmCatalog` 在应用缓存目录保留海报与资料。自动搜索最多并发 3 次，提交前对照最新片库保留手选结果。
 - 片库可离线编辑。`model/Accounts.ets` 用 [Asset Store Kit](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/asset-js-add) 分开存储同步配置、影片服务与各识票服务的 Key，`journal` 偏好保存非敏感设置和上次同步时间。`model/Transfer.ets` 通过 [DocumentViewPicker](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-file-picker) 选择文件，在 TaskPool 解析预览、合并或替换、写入备份。
@@ -45,6 +46,7 @@ hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.harmony -a EntryAbility
 - 点「+」和「更多 → 设置」，底页应留在原位。进入 WebDAV 设置再返回，宽屏弹窗外的背景亮度保持不变。打开统计，横屏选最早的年份再转回竖屏，选中标签应完整显示在两条分隔线之间。
 - 在「更多 → 海报列数」把外屏设为 2 列，展开折叠屏，内屏设为 5 列。滚到年中再折叠、展开，原场次应留在视口内，重启后两种选择各自保留。在内屏点开靠下的海报，合回外屏再返回，应能看到原海报。搜索、统计场次和影院详情使用相同列数。票根按宽度自动排列。
 - 在海报墙和票根列表点开场次，展开中从顶栏下拉返回。再次点开，短拉松手后横翻下一场再下拉。列表中的海报应归位，票根圆角外没有矩形底边。
+- 从左边缘慢速短滑松手，页码应保持不变。再从正文中部右滑翻到上一场。滚动正文后从顶栏下拉或从左边缘长滑，应回到对应场次。
 - 统计页连续点选不相邻的年份，再切回同一年。核对选中标签、观影场次、花费和年度报告年份。
 - 首页点「座城市」，横屏点北京标记。返回全部城市，把标记拖向标题栏。引线指向原位置，标记留在标题栏下方，仍能进入北京的影院列表。
 - 回到首页顶部，新增一条记录。用系统键盘输入片名和备注，保留键盘切换横竖屏。末尾按钮可滚到键盘上方，收起键盘后底部只保留一份手势区。取消录入，首页统计位于工具栏下方。切换年份后点「回到顶部」，统计行应回到同一位置。
@@ -89,5 +91,9 @@ hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.harmony.sender -a EntryAbil
 在「影见样票」分享合成图片，系统面板选「影见」。保持表单打开并再分享一次，完成或取消后自动接收下一张。可在样票应用复制图片，回到新增页点「粘贴」。单独验证底层能力时在系统面板选「影见验票」。分别确认首次接收和运行中再次接收，检查码框、文本和票面字段。联网后选择「查询北京影院」。Core Vision Kit 验证需要支持的真机，Map Kit 需为验证包完成服务开通和认证。
 
 核对相册文件时，在主应用中保存一张票，再到「影见样票」点「选回相册原图」。选中的图片会原样复制到样票应用的 `files/saved.png`，可用 hdc 取回，与主应用 `cache/Cards` 中对应的 PNG 直接比较。
+
+## 已知问题
+
+SDK 26 的设备检查器会把 `BaseEvent.timestamp` 误判为仅手表支持的 `CrownEvent.timestamp`。两者在 `common.d.ts` 中的字段声明相同。SDK 的 `api-version/ArkUI.json` 标明手机和平板从 API 12 起支持触摸时间戳。详情使用它计算松手速度，避免把界面排版耗时计入手势。
 
 [P2.0 界面与交互](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p2.0/README.md) · [P1.7 双端内测](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.7/README.md) · [P1.6 统计、分享与放映](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.6/README.md) · [P1.5 影院与观影地图](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.5/README.md) · [P1.4 识票与原图留档](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.4/README.md) · [P1.3 查找与资料](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.3/README.md) · [P1.2 数据接入与四端互通](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.2/README.md) · [P1.1 离线片库与性能](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.1/README.md)

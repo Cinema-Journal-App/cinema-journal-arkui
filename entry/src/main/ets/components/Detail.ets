@@ -1,4 +1,3 @@
-import displaySync from '@ohos.graphics.displaySync'
 import { PathShape } from '@kit.ArkUI'
 import { common } from '@kit.AbilityKit'
 import { Film } from '../model/Library'
@@ -10,14 +9,13 @@ import { TicketStub } from './Ticket'
 import { confirmDelete, floatingTitle, iconColor, ink, muted, paper, paperTint, themeColor, PageFocus } from './Design'
 import { DetailActions } from './DetailActions'
 import {
-  clamp, detailEntryMillis, detailEntryPaperFrame, detailExitMillis,
-  detailGestureMillis, detailPullFrame, detailPullResistance, detailPullThreshold, detailReturnDuration, detailShadow,
-  DetailFrame, easeInOutCurve, entryPaperEnd, entryTextEnd, entryTextStart, gestureTextEnd,
-  identityFrame, landingCurve, lerp, lerpRect, posterWindowVisible, pullCommitVelocity, pullRange, pullSlop, RectVp, resolveSourceTarget,
-  roundedRectShape, segment, SourceTarget, ticketLift, ticketTearEnd
+  alignToPoster, clamp, detailEntryMillis, detailExitMillis, detailPullThreshold, detailReturnDuration, detailShadow,
+  DetailFrame, dragDetail, easeInOutCurve, edgeThreshold, edgeWidth, identityFrame, landingCurve, lerp,
+  posterWindowVisible, pullCommitVelocity, pullDistance, pullSlop, RectVp, resolveSourceTarget, roundedRectShape,
+  segment, SourceTarget, springProgress, ticketEntryMillis, ticketLiftMillis, ticketTearMillis
 } from './TicketMotion'
 
-export type MotionMode = 'enter' | 'open' | 'pull' | 'pullCancel' | 'pullExit' | 'exitFallback'
+export type MotionMode = 'enter' | 'open' | 'pull' | 'pullCancel' | 'exit'
 
 interface PageSlot {
   index: number
@@ -30,10 +28,11 @@ interface PageSlot {
 export class DetailMotion {
   @Trace ready: boolean = false
   @Trace mode: MotionMode = 'enter'
-  @Trace enterTarget: number = 1 // 入场（1）或入场中途反向收回（0）的目标
   @Trace open: number = 0
   @Trace pull: number = 0
-  @Trace turn: number = 1
+  @Trace dragX: number = 0
+  @Trace dragY: number = 0
+  @Trace close: number = 0
   @Trace pagePos: number = 0
   @Trace wide: boolean = false
   @Trace stageW: number = 365
@@ -52,7 +51,12 @@ export class DetailMotion {
   pageCorner(): number { return this.wide ? 15 : 13 }
 
   setScrollTop(id: string, top: number): void {
-    this.scrollOffsets.set(id, Math.max(0, top))
+    const offset = Math.max(0, top)
+    if (this.mode === 'enter' && this.flyFilm?.record.id === id) {
+      const r = this.posterLocal
+      this.posterLocal = { x: r.x, y: r.y + this.scrollTopOf(id) - offset, width: r.width, height: r.height }
+    }
+    this.scrollOffsets.set(id, offset)
   }
 
   scrollTopOf(id: string): number {
@@ -62,88 +66,96 @@ export class DetailMotion {
   @Computed
   get flyVisible(): boolean { return !!this.source }
 
-  @Computed
-  get sourceLocal(): RectVp {
-    if (!this.source) { return this.posterLocal }
-    const r = this.source.rect
-    return { x: r.x - this.originWinX, y: r.y - this.originWinY, width: r.width, height: r.height }
-  }
-
-  private posterFraction(): number {
-    return landingCurve(segment(this.open, this.source?.kind === 'ticket' ? ticketLift : 0, 1))
+  private localRect(rect: RectVp): RectVp {
+    return { x: rect.x - this.originWinX, y: rect.y - this.originWinY, width: rect.width, height: rect.height }
   }
 
   @Computed
   get flyRect(): RectVp {
-    const rect = lerpRect(this.sourceLocal, this.posterLocal, this.posterFraction())
-    rect.x += (this.flyPage - this.pagePos) * this.stageW
-    return rect
+    const r = this.posterLocal
+    return { x: r.x + (this.flyPage - this.pagePos) * this.stageW, y: r.y, width: r.width, height: r.height }
   }
 
-  // 纸面接近顶栏时原位淡入。整个展开过程都保留同一个返回按钮。
   @Computed
-  get titleAlpha(): number {
-    const edge = Math.max(this.frame.clipT, this.frame.clipL, this.stageW - this.frame.clipR)
-    return this.infoAlpha() * (1 - easeInOutCurve(segment(edge, 0, 44)))
+  get progress(): number {
+    return this.ready ? this.open * (1 - this.frame.landing) : 0
   }
 
-  infoOffset(id: string): number {
-    if (!this.posterHidden(id)) { return 0 }
-    return this.wide ? Math.max(0, this.flyRect.x + this.flyRect.width - this.posterLocal.x - this.posterLocal.width) :
-      Math.max(0, this.flyRect.y + this.flyRect.height - this.posterLocal.y - this.posterLocal.height)
-  }
-
-  // 展开和下拉独立叠加。按住时两个进度均冻结，回弹或反向可从同一帧开始。
+  // 展开、跟手和收回顺次叠加。松手时保留原来的位移和缩放，以该帧为收回起点。
   @Computed
   get frame(): DetailFrame {
     const w = this.stageW
     const h = this.stageH
-    const base = this.source && this.open < 1 ?
-      detailEntryPaperFrame(this.open, this.sourceLocal, this.source.leftCorner, this.source.rightCorner, w, h) : identityFrame(w, h)
+    const f = identityFrame(w, h)
     if (!this.ready) {
-      base.paperAlpha = 0
-      base.alpha = 0
-      return base
+      f.paperAlpha = 0
+      f.alpha = 0
+      return f
     }
     if (this.open < 1) {
-      if (this.flyVisible) {
-        base.paperAlpha = this.source?.kind === 'ticket' ? segment(this.open, ticketLift * 0.4, ticketLift * 1.5) :
-          segment(this.open, 0, 0.12)
+      if (this.source) {
+        alignToPoster(f, this.posterLocal, this.localRect(this.source.rect), this.source.leftCorner,
+          this.source.rightCorner, 1 - this.open)
+        f.paperAlpha = segment(this.open, 0, 0.18)
       } else {
-        base.ty = 36 * (1 - landingCurve(segment(this.open, 0, entryPaperEnd)))
-        base.paperAlpha = segment(this.open, 0, 0.5)
-        base.alpha = segment(this.open, 0.05, 0.55)
+        f.ty = 36 * (1 - this.open)
+        f.paperAlpha = segment(this.open, 0, 0.5)
+        f.alpha = segment(this.open, 0.05, 0.55)
       }
     }
-    if (this.pull <= 0) { return base }
-    return detailPullFrame(base, this.pull, this.turn, w, h, this.originWinX, this.originWinY,
-      this.flyVisible ? this.flyRect : this.posterLocal, this.mode === 'pullExit' ? this.target : undefined)
+    if (this.pull > 0 || this.dragX !== 0 || this.dragY !== 0) {
+      dragDetail(f, w, h, this.pull, this.dragX, this.dragY)
+    }
+    if (this.close > 0) {
+      const a = landingCurve(this.close)
+      f.landing = a
+      f.elevation *= 1 - a
+      if (this.target) {
+        alignToPoster(f, this.flyRect, this.localRect(this.target.rect), this.target.leftCorner,
+          this.target.rightCorner, a)
+        f.paperAlpha *= 1 - segment(a, 0.85, 1)
+      } else {
+        // 落点不可见时在原处淡出，保留底页的滚动位置。
+        f.tx += w / 2 * f.scaleX * 0.12 * a
+        f.ty += (h / 2 * f.scaleY * 0.12 + 110) * a
+        f.scaleX *= 1 - 0.12 * a
+        f.scaleY *= 1 - 0.12 * a
+        f.alpha *= 1 - a
+        f.paperAlpha *= 1 - a
+      }
+    }
+    return f
   }
 
-  infoAlpha(): number {
-    if (!this.ready) { return 0 }
-    const entry = easeInOutCurve(segment(this.open, entryTextStart, entryTextEnd))
-    const pull = 1 - easeInOutCurve(segment(this.pull, 0.045, gestureTextEnd))
-    return entry * pull
+  @Computed
+  get ticketReady(): boolean { return this.open >= 0.08 }
+
+  @Computed
+  get factsReady(): boolean { return this.open >= 0.32 }
+
+  @Computed
+  get infoEntry(): number { return easeInOutCurve(segment(this.open, 0.58, 0.98)) }
+
+  @Computed
+  get infoAlpha(): number {
+    return this.infoEntry * (1 - this.pull) * (1 - easeInOutCurve(segment(this.close, 0, 0.36)))
   }
 
   flyCorner(left: boolean): number {
     if (!this.source) { return this.pageCorner() }
-    const radius = lerp(left ? this.source.leftCorner : this.source.rightCorner, this.pageCorner(), this.posterFraction())
-    if (!this.target) { return radius * this.frame.scaleX }
-    const end = left ? this.target.leftCorner : this.target.rightCorner
-    return lerp(radius * this.frame.scaleX, end, this.frame.landing)
+    const radius = lerp(left ? this.source.leftCorner : this.source.rightCorner, this.pageCorner(), this.open)
+    const drag = radius * (1 - 0.14 * this.pull)
+    if (!this.target) { return drag }
+    return lerp(drag, left ? this.target.leftCorner : this.target.rightCorner, this.frame.landing)
   }
 
   flyLift(): number {
-    const lift = lerp(this.source?.lift ?? 0, this.wide ? 23 : 24, this.posterFraction()) * this.frame.scaleX
+    const lift = lerp(this.source?.lift ?? 0, this.wide ? 23 : 24, this.open) * (1 - 0.14 * this.pull)
     return this.target ? lerp(lift, this.target.lift, this.frame.landing) : lift
   }
 
   badgeAlpha(): number {
-    if (this.source?.kind === 'hero') { return 0 }
-    const progress = this.posterFraction() * (1 - this.frame.landing)
-    return 1 - segment(progress, 0, 0.35)
+    return this.source?.kind === 'hero' ? 0 : 1 - segment(this.progress, 0, 0.35)
   }
 
   // 详情页内某场次海报是否让位给飞行封面隐藏。
@@ -154,12 +166,12 @@ export class DetailMotion {
   // 只有命中策略真正改变时才更新 NavDestination，保留按下中的标题栏按钮。
   @Computed
   get exiting(): boolean {
-    return this.mode === 'pullExit' || this.mode === 'exitFallback' || (this.mode === 'enter' && this.enterTarget < 1)
+    return this.mode === 'exit'
   }
 
   @Computed
   get actionsVisible(): boolean {
-    return this.mode === 'open' || (this.mode === 'enter' && this.enterTarget >= 1) || this.mode === 'pullCancel'
+    return this.mode !== 'exit' && this.mode !== 'pull'
   }
 }
 
@@ -186,19 +198,21 @@ struct DetailPageContent {
       if (this.liveFilm.posterCaption) {
         Text(this.liveFilm.posterCaption).fontColor(muted).fontSize(13).margin({ top: 7 }).textAlign(this.wide ? TextAlign.Start : TextAlign.Center)
       }
-      Column() { TicketStub({ film: this.liveFilm }) }.width('100%').margin({ top: 26 })
-      ArchivedTicket({ recordId: this.liveFilm.record.id, revision: this.journal.photoRevision,
-        reduced: this.journal.motionReduced })
-      FilmSection({ journal: this.journal, film: this.liveFilm }).margin({ top: 18 })
-      Row({ space: 7 }) {
-        Image($r('app.media.remove')).width(18).height(18).colorFilter(iconColor(this.getUIContext(), $r('app.color.remove')))
-        Text('删除这条记录').fontSize(15).fontColor('#D84536')
-      }.height(48).margin({ top: 24 }).id('delete-' + this.liveFilm.record.id)
-      .onClick((): void => confirmDelete(this.getUIContext(), this.journal, this.liveFilm))
+      if (this.motion.ticketReady) {
+        Column() { TicketStub({ film: this.liveFilm }) }.width('100%').margin({ top: 26 })
+      }
+      if (this.motion.factsReady) {
+        ArchivedTicket({ recordId: this.liveFilm.record.id, revision: this.journal.photoRevision,
+          reduced: this.journal.motionReduced })
+        FilmSection({ journal: this.journal, film: this.liveFilm }).margin({ top: 18 })
+        Row({ space: 7 }) {
+          Image($r('app.media.remove')).width(18).height(18).colorFilter(iconColor(this.getUIContext(), $r('app.color.remove')))
+          Text('删除这条记录').fontSize(15).fontColor('#D84536')
+        }.height(48).margin({ top: 24 }).id('delete-' + this.liveFilm.record.id)
+        .onClick((): void => confirmDelete(this.getUIContext(), this.journal, this.liveFilm))
+      }
     }.width('100%').constraintSize({ maxWidth: 520 }).alignItems(this.wide ? HorizontalAlign.Start : HorizontalAlign.Center)
-    .translate({ x: this.wide ? this.motion.infoOffset(this.liveFilm.record.id) : 0,
-      y: this.wide ? 0 : this.motion.infoOffset(this.liveFilm.record.id) })
-    .opacity(this.motion.infoAlpha())
+    .translate({ y: 16 * (1 - this.motion.infoEntry) }).opacity(this.motion.infoAlpha)
   }
 
   build() {
@@ -224,6 +238,7 @@ struct DetailPageContent {
     }.id('detailScroll-' + this.liveFilm.record.id).scrollBar(BarState.Off).align(Alignment.Top).width('100%').height('100%')
     .initialOffset({ yOffset: this.motion.scrollTopOf(this.film.record.id) })
     .edgeEffect(EdgeEffect.None)
+    .enableScrollInteraction(this.motion.actionsVisible)
     .hitTestBehavior(this.motion.exiting ? HitTestMode.None : HitTestMode.Default)
     .onDidScroll((): void => {
       this.onScrollTop(this.film.record.id, this.scroller.currentOffset()?.yOffset ?? 0)
@@ -256,7 +271,7 @@ struct DetailBackdrop {
 
   private backdropColorOpacity(): number {
     const base = (themeColor(this.getUIContext(), ink) & 255) > 128 ? 0.7 : 0.5
-    return base * (1 - 0.75 * this.shade) * landingCurve(segment(this.motion.open, 0.12, 0.92))
+    return base * (1 - 0.75 * this.shade)
   }
 
   build() {
@@ -286,28 +301,33 @@ struct DetailBackdrop {
 struct FlyingPosterView {
   @Require @Param motion: DetailMotion
 
+  // 普通海报保持静止布局，仅变换图层。票根从窄封面变为海报时，按实时宽高比裁切原图。
   @Computed
-  get widthVp(): number { return this.motion.flyRect.width * this.motion.frame.scaleX }
+  get coverHeight(): number {
+    return this.motion.source?.kind === 'ticket' ?
+      this.motion.flyRect.height * this.motion.frame.scaleY / this.motion.frame.scaleX : 0
+  }
 
   @Computed
-  get heightVp(): number { return this.motion.flyRect.height * this.motion.frame.scaleY }
+  get shadowRadius(): number { return this.motion.flyLift() / this.motion.frame.scaleX }
 
   private radii(): BorderRadiuses {
-    const lc = this.motion.flyCorner(true)
-    const rc = this.motion.flyCorner(false)
+    const lc = this.motion.flyCorner(true) / this.motion.frame.scaleX
+    const rc = this.motion.flyCorner(false) / this.motion.frame.scaleX
     return { topLeft: lc, bottomLeft: lc, topRight: rc, bottomRight: rc }
   }
 
   build() {
     if (this.motion.flyVisible && this.motion.flyFilm) {
       Stack({ alignContent: Alignment.TopStart }) {
-        Poster({ film: this.motion.flyFilm!, posterWidth: this.widthVp,
-          posterHeight: this.motion.source?.kind === 'ticket' ? this.heightVp : 0,
+        Poster({ film: this.motion.flyFilm!, posterWidth: this.motion.flyRect.width, posterHeight: this.coverHeight,
           badgeAlpha: this.motion.badgeAlpha(), inFlight: true, corner: 0, lift: 0, pixels: 500 })
       }
-      .width(this.widthVp).height(this.heightVp).borderRadius(this.radii()).clip(true)
-      .position({ x: this.motion.flyRect.x * this.motion.frame.scaleX, y: this.motion.flyRect.y * this.motion.frame.scaleY })
-      .shadow({ radius: this.motion.flyLift(), offsetY: this.motion.flyLift() * 0.48, color: '#38000000' })
+      .width(this.motion.flyRect.width).height(this.coverHeight || this.motion.flyRect.height)
+      .borderRadius(this.radii()).clip(true)
+      .shadow({ radius: this.shadowRadius, offsetY: this.shadowRadius * 0.48, color: '#38000000' })
+      .scale({ x: this.motion.frame.scaleX, y: this.motion.frame.scaleX, centerX: 0, centerY: 0 })
+      .translate({ x: this.motion.flyRect.x * this.motion.frame.scaleX, y: this.motion.flyRect.y * this.motion.frame.scaleY })
       .opacity(this.motion.frame.alpha)
       .hitTestBehavior(HitTestMode.None).accessibilityLevel('no-hide-descendants').id('detailFlyingPoster')
     }
@@ -326,21 +346,22 @@ export struct Detail {
   private session: number = 0
   private popScheduled: boolean = false
 
-  private vsync?: displaySync.DisplaySync
-  private frameCb = (info: displaySync.IntervalInfo): void => { this.onFrame() }
-  private clockRunning: boolean = false
+  private frameCb = (): void => { this.onFrame() }
 
   private enterStartMs: number = 0
-  private enterFromOpen: number = 0
+  private liftDelay: number = 0
   private enterDurMs: number = detailEntryMillis
 
   private cancelStartMs: number = 0
   private cancelFromPull: number = 0
   private cancelFromOpen: number = 0
-  private cancelDurMs: number = detailReturnDuration
+  private cancelFromX: number = 0
+  private cancelFromY: number = 0
+  private cancelFromClose: number = 0
 
   private exitStartMs: number = 0
-  private exitFromValue: number = 0
+  private exitFromClose: number = 0
+  private exitFromTear: number = 0
   private exitDurMs: number = detailExitMillis
 
   private pageAnimActive: boolean = false
@@ -354,9 +375,14 @@ export struct Detail {
   private pullActive: boolean = false
   private pullStartX: number = 0
   private pullStartY: number = 0
-  private pullLastY: number = 0
-  private pullLastTime: number = 0
-  private pullVelocityY: number = 0
+  private pullFromEdge: boolean = false
+  private canPullDown: boolean = false
+  private pullSample: number = 0
+  private pullSampleTime: number = 0
+  private pullPrevious: number = 0
+  private pullPreviousTime: number = 0
+  private pullBaseX: number = 0
+  private pullBaseY: number = 0
   private pullBaseOffset: number = 0
   private pullTotalVp: number = 0
   private gestureLock: string = ''
@@ -389,10 +415,6 @@ export struct Detail {
     this.alive = false
     clearTimeout(this.pendingExitTimer)
     this.stopClock()
-    if (this.vsync) {
-      try { this.vsync.off('frame', this.frameCb) } catch {}
-      this.vsync = undefined
-    }
     if (this.session === this.journal.detailSession || !this.journal.pages.length) {
       this.releaseHidden()
     }
@@ -518,6 +540,7 @@ export struct Detail {
       this.motion.posterLocal = this.expectedPosterLocal(w, this.wide)
       if (!sizeChanged) { this.updatePosterLocal() }
       this.motion.ready = true
+      this.journal.detailBarVisible = this.journal.originPage === 'home'
       this.startInitialEntry()
       return
     }
@@ -531,7 +554,7 @@ export struct Detail {
       this.motion.pagePos = this.positionIndex
       if (this.motion.exiting) {
         this.motion.open = 1
-        this.startFallbackExit(this.motion.pull)
+        this.beginExit()
       } else {
         this.finishEntry()
       }
@@ -545,14 +568,12 @@ export struct Detail {
     this.pullActive = false
   }
 
-  private animateOpen(target: number): void {
-    this.motion.mode = 'enter'
-    this.motion.enterTarget = target
-    this.enterFromOpen = this.motion.open
-    this.enterStartMs = Date.now()
-    const duration = target === 1 ? detailEntryMillis : detailExitMillis
-    this.enterDurMs = Math.max(1, Math.abs(this.enterFromOpen - target) * duration)
-    this.startClock()
+  private resetDrag(): void {
+    this.motion.pull = 0
+    this.motion.dragX = 0
+    this.motion.dragY = 0
+    this.motion.close = 0
+    this.motion.target = undefined
   }
 
   private startInitialEntry(): void {
@@ -568,8 +589,12 @@ export struct Detail {
     if (src) {
       this.hideSource(this.journal.origin + film.record.id)
     }
+    this.motion.mode = 'enter'
     this.motion.open = 0
-    this.animateOpen(1)
+    this.liftDelay = src?.kind === 'ticket' ? ticketLiftMillis : 0
+    this.enterDurMs = src?.kind === 'ticket' ? ticketEntryMillis : detailEntryMillis
+    this.enterStartMs = Date.now()
+    this.startClock()
   }
 
   // 原卡再次点开时反向续播。切换场次时从新卡的实际位置起飞。
@@ -582,15 +607,13 @@ export struct Detail {
     this.stopGestures()
     this.focusSelection()
     this.motion.pagePos = this.positionIndex
-    if (this.motion.mode === 'enter' && this.motion.flyVisible &&
-      this.motion.flyFilm?.record.id === this.journal.selected && !this.journal.motionReduced) {
-      this.animateOpen(1)
+    if (this.motion.exiting && this.motion.flyVisible && !this.journal.motionReduced &&
+      this.journal.lifting === this.journal.origin + this.journal.selected) {
+      this.startPullCancel()
       return
     }
     this.releaseHidden()
-    this.motion.pull = 0
-    this.motion.turn = 1
-    this.motion.target = undefined
+    this.resetDrag()
     this.motion.posterLocal = this.expectedPosterLocal(this.motion.stageW, this.wide)
     this.journal.detailOpening = true
     this.startInitialEntry()
@@ -624,12 +647,10 @@ export struct Detail {
   private finishEntry(): void {
     this.adjacentPages = 2
     this.motion.open = 1
-    this.motion.pull = 0
+    this.resetDrag()
     this.motion.mode = 'open'
     this.motion.source = undefined
     this.motion.flyFilm = undefined
-    this.motion.turn = 1
-    this.motion.target = undefined
     this.releaseHidden()
     this.updatePosterLocal()
     this.stopClockIfIdle()
@@ -644,34 +665,25 @@ export struct Detail {
     }
     if (this.motion.pagePos !== this.positionIndex) { this.animatePageTo(this.positionIndex) }
     this.motion.mode = 'pullCancel'
-    this.motion.turn = 1
     this.cancelFromPull = this.motion.pull
     this.cancelFromOpen = this.motion.open
+    this.cancelFromX = this.motion.dragX
+    this.cancelFromY = this.motion.dragY
+    this.cancelFromClose = this.motion.close
     this.cancelStartMs = Date.now()
-    this.cancelDurMs = Math.max(140, detailReturnDuration * (0.5 + this.cancelFromPull) + (this.cancelFromOpen < 1 ? 60 : 0))
     this.startClock()
   }
 
   private startClock(): void {
-    if (!this.alive || this.clockRunning) { return }
-    if (!this.vsync) {
-      this.vsync = displaySync.create()
-      this.vsync.on('frame', this.frameCb)
-    }
-    this.vsync.start()
-    this.clockRunning = true
+    if (this.alive) { this.journal.frames.start(this.frameCb) }
   }
 
   private stopClock(): void {
-    if (this.vsync && this.clockRunning) {
-      this.vsync.stop()
-      this.clockRunning = false
-    }
+    this.journal.frames.stop(this.frameCb)
   }
 
   private stopClockIfIdle(): void {
-    const busyAnim = (this.motion.mode === 'enter') || this.motion.mode === 'pullCancel' || this.motion.mode === 'pullExit' ||
-      this.motion.mode === 'exitFallback' || this.pageAnimActive
+    const busyAnim = this.motion.mode === 'enter' || this.motion.mode === 'pullCancel' || this.motion.exiting || this.pageAnimActive
     if (!busyAnim) { this.stopClock() }
   }
 
@@ -679,8 +691,10 @@ export struct Detail {
     if (!this.alive || this.session !== this.journal.detailSession) { return }
     const now = Date.now()
 
-    // 首帧只排版当前场次。随后每帧多挂载一个相邻页，横滑可随时接管。
-    if (this.adjacentPages < 2 && !this.motion.exiting) { this.adjacentPages++ }
+    // 正文淡入后分帧预排相邻页，提前横滑时直接挂载。
+    if (this.adjacentPages < 2 && !this.motion.exiting && this.motion.open >= (this.adjacentPages ? 0.95 : 0.84)) {
+      this.adjacentPages++
+    }
 
     // 横翻连续位置推进
     if (this.pageAnimActive) {
@@ -696,31 +710,36 @@ export struct Detail {
     }
 
     if (this.motion.mode === 'enter') {
-      const t = clamp((now - this.enterStartMs) / this.enterDurMs, 0, 1)
-      if (t < 0.5 && this.motion.enterTarget === 1) { this.updatePosterLocal() }
-      this.motion.open = lerp(this.enterFromOpen, this.motion.enterTarget, t)
-      if (t >= 1) {
-        if (this.motion.enterTarget === 1) { this.finishEntry() } else { this.completeExit() }
-        return
+      const elapsed = now - this.enterStartMs
+      const t = (elapsed - this.liftDelay) / this.enterDurMs
+      this.motion.open = springProgress(t, 0.90)
+      if (this.liftDelay > 0) {
+        this.journal.tearProgress = this.motion.open >= 0.98 ? 0 : easeInOutCurve(elapsed / ticketTearMillis)
       }
-    } else if (this.motion.mode === 'pullCancel') {
-      const elapsed = now - this.cancelStartMs
-      if (elapsed >= this.cancelDurMs) {
+      if (t >= 1) {
         this.finishEntry()
         return
       }
-      const progress = landingCurve(elapsed / this.cancelDurMs)
-      this.motion.pull = this.cancelFromPull * (1 - progress)
-      this.motion.open = lerp(this.cancelFromOpen, 1, progress)
-    } else if (this.motion.mode === 'pullExit' || this.motion.mode === 'exitFallback') {
+    } else if (this.motion.mode === 'pullCancel') {
+      const t = (now - this.cancelStartMs) / detailReturnDuration
+      if (t >= 1) {
+        this.finishEntry()
+        return
+      }
+      const rest = 1 - springProgress(t, 0.88)
+      this.motion.pull = this.cancelFromPull * rest
+      this.motion.dragX = this.cancelFromX * rest
+      this.motion.dragY = this.cancelFromY * rest
+      this.motion.open = lerp(1, this.cancelFromOpen, rest)
+      this.motion.close = this.cancelFromClose * rest
+    } else if (this.motion.exiting) {
       const t = clamp((now - this.exitStartMs) / this.exitDurMs, 0, 1)
-      this.motion.pull = lerp(this.exitFromValue, 1, t)
+      this.trackLanding()
+      this.motion.close = lerp(this.exitFromClose, 1, t)
+      if (this.exitFromTear > 0) {
+        this.journal.tearProgress = this.exitFromTear * (1 - this.motion.frame.landing)
+      }
       if (t >= 1) { this.completeExit() }
-    }
-    if (this.journal.detailOpening && this.motion.source?.kind === 'ticket') {
-      // 副券撕开后留在纸面背后。提前下拉时，随海报一起归位。
-      this.journal.tearProgress = this.motion.open >= entryPaperEnd ? 0 :
-        easeInOutCurve(segment(this.motion.open, 0, ticketTearEnd)) * (1 - this.motion.frame.landing)
     }
     this.stopClockIfIdle()
   }
@@ -746,11 +765,7 @@ export struct Detail {
       this.completeExit()
       return
     }
-    if (this.motion.mode === 'enter') {
-      this.animateOpen(0)
-      return
-    }
-    this.prepareExitLanding(this.motion.mode === 'pull' || this.motion.mode === 'pullCancel')
+    this.prepareExitLanding(this.motion.mode !== 'open')
   }
 
   // 下拉已露出底页，只能使用眼前的落点。点按返回可在纸面遮挡期间预先露出相邻卡。
@@ -758,7 +773,7 @@ export struct Detail {
     clearTimeout(this.pendingExitTimer)
     const film = this.currentFilm()
     if (!film) {
-      this.startFallbackExit(this.motion.pull)
+      this.beginExit()
       return
     }
     const id = film.record.id
@@ -766,11 +781,11 @@ export struct Detail {
     const prefix = this.journal.origin
     const fromList = prefix === 'wall-' || prefix === 'found-' || prefix === 'visits-' || prefix === 'venue-'
     if (target || fromPull || !fromList || !this.journal.revealSource(this.journal.originPage, id)) {
-      this.finishExitLanding(target, fromPull)
+      this.finishExitLanding(target)
       return
     }
 
-    // 虚拟行可能晚于滚动请求挂载。测量完成后固定落点，交接期间不再移动列表。
+    // 虚拟行可能晚于滚动请求挂载。只在纸面仍铺满时等待相邻行。
     const session = this.session
     const measure = (attempt: number): void => {
       this.pendingExitTimer = setTimeout((): void => {
@@ -778,7 +793,7 @@ export struct Detail {
         const selected = this.journal.selected
         const landing = this.measureSource(selected)
         if (landing || selected !== id || attempt >= 6) {
-          this.finishExitLanding(landing, false)
+          this.finishExitLanding(landing)
         } else {
           measure(attempt + 1)
         }
@@ -787,19 +802,19 @@ export struct Detail {
     measure(0)
   }
 
-  private finishExitLanding(target: SourceTarget | undefined, fromPull: boolean): void {
+  private finishExitLanding(target: SourceTarget | undefined): void {
     clearTimeout(this.pendingExitTimer)
     if (!this.alive || this.popScheduled) { return }
     const film = this.currentFilm()
     if (!target || !film) {
-      this.startFallbackExit(this.motion.pull)
+      this.beginExit()
       return
     }
     if (!this.motion.flyVisible) {
       const poster = this.measureDetailPosterLocal()
       const safe = this.journal.insets
       if (!posterWindowVisible(poster, this.motion.stageW, this.motion.stageH, safe.top, safe.bottom)) {
-        this.startFallbackExit(this.motion.pull)
+        this.beginExit()
         return
       }
       this.motion.posterLocal = poster
@@ -808,97 +823,107 @@ export struct Detail {
       this.motion.source = target
     }
     this.hideSource(this.journal.origin + film.record.id)
-    if (!fromPull) {
-      this.animateOpen(0)
-      return
-    }
-    this.motion.target = target
-    this.motion.mode = 'pullExit'
-    this.motion.turn = this.motion.pull
-    this.exitFromValue = this.motion.pull
-    this.exitStartMs = Date.now()
-    this.exitDurMs = Math.max(110, (1 - this.exitFromValue) * detailGestureMillis)
-    this.startClock()
+    this.beginExit(target)
   }
 
-  private startFallbackExit(fromPull: number): void {
+  private beginExit(target?: SourceTarget): void {
     clearTimeout(this.pendingExitTimer)
-    this.motion.target = undefined
-    this.motion.mode = 'exitFallback'
-    this.motion.source = undefined
-    this.releaseHidden()
-    this.motion.pull = fromPull
-    this.motion.turn = Math.min(0.99, fromPull)
-    this.exitFromValue = fromPull
+    this.motion.target = target
+    this.motion.mode = 'exit'
     this.exitStartMs = Date.now()
-    this.exitDurMs = Math.max(120, (1 - fromPull) * detailExitMillis)
+    this.exitFromClose = this.motion.close
+    this.exitFromTear = this.journal.tearProgress
+    this.exitDurMs = Math.max(50, (detailExitMillis - 100 * this.motion.pull) *
+      (1 - this.exitFromClose) * Math.max(0.25, this.motion.open))
     this.startClock()
   }
 
-  // 顶部下拉跟踪：与内部纵向滚动和横翻通过方向判定及 gestureLock 互斥。
+  // 退场期间底页已可滚动。只跟踪被隐藏的那张卡，避免落到复用的相邻行。
+  private trackLanding(): void {
+    const target = this.motion.target
+    if (!target || !this.journal.lifting) { return }
+    const node = this.getUIContext().getFrameNodeById(this.journal.lifting)
+    if (!node || !node.isAttached()) { return }
+    const pos = node.getPositionToWindowWithTransform()
+    if (Math.abs(pos.x - target.rect.x) < 0.25 && Math.abs(pos.y - target.rect.y) < 0.25) { return }
+    const rect: RectVp = { x: pos.x, y: pos.y, width: target.rect.width, height: target.rect.height }
+    this.motion.target = { rect: rect, kind: target.kind, lift: target.lift,
+      leftCorner: target.leftCorner, rightCorner: target.rightCorner }
+  }
+
+  // 使用系统事件时间，采样最近约 40 至 80 ms 的位移。
+  private sampleSpeed(event: BaseEvent, distance: number): number {
+    const now = event.timestamp / 1e6
+    if (!this.pullActive) {
+      this.pullSample = 0
+      this.pullPrevious = 0
+      this.pullSampleTime = now
+      this.pullPreviousTime = now
+      return 0
+    }
+    const dt = now - this.pullPreviousTime
+    const speed = dt > 0 ? (distance - this.pullPrevious) * 1000 / dt : 0
+    if (now - this.pullSampleTime >= 40) {
+      this.pullPrevious = this.pullSample
+      this.pullPreviousTime = this.pullSampleTime
+      this.pullSample = distance
+      this.pullSampleTime = now
+    }
+    return speed
+  }
+
+  // 在按下时记录正文位置。一次触摸只交给下拉、左缘返回、正文滚动或横翻其中之一。
   private trackPullTouch(event: TouchEvent): void {
     const finger = event.changedTouches[0]
-    if (!finger || !this.alive || this.journal.pages.length === 0) { return }
-    if (this.motion.exiting) { return }
-    const now = Date.now()
-
+    if (!finger || !this.alive || !this.journal.pages.length || this.motion.exiting) { return }
     if (event.type === TouchType.Down) {
-      if (this.gestureLock === 'swipe') { return }
-      // 仅当正文处于顶部（含正在展开中的首屏）才允许下拉。
-      const scroller = this.currentScrollerOffset()
-      if (scroller > 1) { return }
-      this.pullTracking = true
-      this.pullActive = false
+      if (this.gestureLock || event.touches.length > 1) { return }
       this.pullStartX = finger.windowX
       this.pullStartY = finger.windowY
-      this.pullLastY = finger.windowY
-      this.pullLastTime = now
-      this.pullVelocityY = 0
+      this.canPullDown = this.pullStartY <= 150 || this.currentScrollerOffset() <= 1
+      this.pullTracking = this.canPullDown || this.pullStartX <= edgeWidth
+      this.sampleSpeed(event, 0)
       return
     }
     if (!this.pullTracking) { return }
     const released = event.type === TouchType.Up
-    // 快速下滑的最后一段位移可能只出现在抬手事件里。
-    if (event.type === TouchType.Move || (released && finger.windowY !== this.pullLastY)) {
-      const dy = finger.windowY - this.pullStartY
+    let flick = false
+    if (event.type === TouchType.Move || released) {
       const dx = finger.windowX - this.pullStartX
+      const dy = finger.windowY - this.pullStartY
       if (!this.pullActive) {
-        if (this.gestureLock === 'swipe') { this.pullTracking = false; return }
-        if (dy > pullSlop && dy > Math.abs(dx) * 1.25) {
-          clearTimeout(this.pendingExitTimer)
-          this.pullActive = true
-          this.gestureLock = 'pull'
-          this.pageAnimActive = false
-          // 在手势接管这一帧反解阻尼曲线，回弹中重抓不会丢掉已拉出的距离。
-          this.pullBaseOffset = detailPullResistance * this.motion.pull / (pullRange - this.motion.pull)
-          this.motion.mode = 'pull'
-          this.motion.turn = 1
-          this.stopClock()
-        } else {
-          if (released || dy < -pullSlop || (Math.abs(dx) > dy * 1.3 && Math.abs(dx) > pullSlop)) {
-            this.pullTracking = false
-          }
+        this.pullFromEdge = this.pullStartX <= edgeWidth && dx > pullSlop && dx > Math.abs(dy) * 1.15
+        const down = this.canPullDown && dy > pullSlop && dy > Math.abs(dx) * 1.15
+        if (!this.pullFromEdge && !down) {
+          if (released || Math.max(Math.abs(dx), Math.abs(dy)) > pullSlop) { this.pullTracking = false }
           return
         }
+        clearTimeout(this.pendingExitTimer)
+        this.pullActive = true
+        this.gestureLock = 'pull'
+        this.pageAnimActive = false
+        this.pullBaseOffset = this.motion.pull * pullDistance
+        this.pullBaseX = this.motion.dragX
+        this.pullBaseY = this.motion.dragY
+        this.motion.mode = 'pull'
+        this.stopClock()
       }
-      const vy = (finger.windowY - this.pullLastY) / Math.max(1, now - this.pullLastTime) * 1000
-      this.pullVelocityY = this.pullVelocityY * 0.4 + vy * 0.6
-      this.pullLastY = finger.windowY
-      this.pullLastTime = now
-      this.pullTotalVp = Math.max(0, this.pullBaseOffset + dy)
+      const distance = this.pullFromEdge ? dx : dy
+      flick = this.sampleSpeed(event, distance) > pullCommitVelocity
+      this.pullTotalVp = Math.max(0, this.pullBaseOffset + distance)
       if (!this.journal.motionReduced) {
-        this.motion.pull = pullRange * this.pullTotalVp / (this.pullTotalVp + detailPullResistance)
+        this.motion.pull = clamp(this.pullTotalVp / pullDistance, 0, 1)
+        this.motion.dragX = this.pullFromEdge ? Math.max(0, this.pullBaseX + dx * 0.78) : this.pullBaseX + dx * 0.35
+        this.motion.dragY = this.pullFromEdge ? this.pullBaseY + dy * 0.25 : Math.max(0, this.pullBaseY + dy * 0.85)
       }
       if (!released) { return }
     }
-    // Up / Cancel
     this.pullTracking = false
     if (!this.pullActive) { return }
     this.pullActive = false
     this.gestureLock = ''
-    const flick = now - this.pullLastTime < 100 && this.pullVelocityY > pullCommitVelocity
-    const commit = released && (this.pullTotalVp > detailPullThreshold || (this.pullTotalVp > pullSlop * 1.5 && flick))
-    if (commit) {
+    const threshold = this.pullFromEdge ? edgeThreshold : detailPullThreshold
+    if (released && (this.pullTotalVp > threshold || (this.pullTotalVp > pullSlop * 1.5 && flick))) {
       this.requestDismiss()
     } else {
       this.startPullCancel()
@@ -922,7 +947,8 @@ export struct Detail {
   }
 
   // 横翻：基于单一 pagePos 的三页容器，手势、连翻、中途反向与退场共用同一状态源。
-  private onPagePanStart(): void {
+  private onPagePanStart(offsetX: number): void {
+    if (this.pullTracking && this.pullStartX <= edgeWidth && offsetX > 0) { return }
     if (!this.alive || this.journal.pages.length <= 1 || this.motion.exiting || this.pullActive) { return }
     clearTimeout(this.pendingExitTimer)
     this.adjacentPages = 2
@@ -985,10 +1011,11 @@ export struct Detail {
     }
   }
 
-  private visibleSlots(): PageSlot[] {
+  @Computed
+  get visibleSlots(): PageSlot[] {
     const total = this.journal.pages.length
     if (total === 0) { return [] }
-    const anchor = clamp(Math.round(this.motion.pagePos), 0, total - 1)
+    const anchor = clamp(this.positionIndex, 0, total - 1)
     const list: PageSlot[] = []
     const first = this.adjacentPages > 1 ? Math.max(0, anchor - 1) : anchor
     const last = this.adjacentPages > 0 ? Math.min(total - 1, anchor + 1) : anchor
@@ -1014,7 +1041,8 @@ export struct Detail {
     Column() {
       if (this.journal.pages.length > 0) {
         DetailActions({
-          positionNumber: this.positionIndex + 1, total: this.journal.pages.length, reduced: this.journal.motionReduced,
+          positionNumber: this.positionIndex + 1, total: this.journal.pages.length, journal: this.journal,
+          progress: this.motion.progress, pull: this.motion.pull,
           goBack: (): void => this.requestDismiss(),
           playFrom: (): void => {
             if (!this.motion.exiting) { this.journal.play(0, this.journal.selected) }
@@ -1031,16 +1059,15 @@ export struct Detail {
       }
     }
     .width('100%').padding(this.journal.insets.topAndSides)
-    .scale({ x: this.motion.frame.scaleX, y: this.motion.frame.scaleY, centerX: 0, centerY: 0 })
-    .translate({ x: this.motion.frame.tx, y: this.motion.pull > 0 ? this.motion.frame.ty : 0 })
-    .opacity(this.motion.titleAlpha)
+    .opacity(this.motion.ready ? 1 : 0)
     .hitTestBehavior(this.motion.actionsVisible ? HitTestMode.Default : HitTestMode.None)
   }
 
   build() {
     NavDestination() {
       Stack({ alignContent: Alignment.TopStart }) {
-        // 外层平移 + 中间层以左上角为锚点缩放：局部点 p 的窗口位置为 O_win + (p.x * sx + tx, p.y * sy + ty)。
+        Row().width('100%').height('100%').backgroundColor(Color.Black)
+          .opacity(0.25 * this.motion.progress * (1 - this.motion.pull)).hitTestBehavior(HitTestMode.None)
         Stack({ alignContent: Alignment.TopStart }) {
           Stack({ alignContent: Alignment.TopStart }) {
             Stack({ alignContent: Alignment.TopStart }) {
@@ -1058,11 +1085,11 @@ export struct Detail {
               DetailBackdrop({ motion: this.motion, pages: this.journal.pages, pageOffset: this.pageOffset,
                 shade: this.scrollShade(192) })
 
-              // 翻页容器与顶栏共用纸面圆角外框裁切与透明度
+              // 翻页容器与背景共用纸面圆角外框。
               if (this.journal.pages.length > 0) {
                 Stack({ alignContent: Alignment.TopStart }) {
                   Stack({ alignContent: Alignment.TopStart }) {
-                    ForEach(this.visibleSlots(), (slot: PageSlot) => {
+                    ForEach(this.visibleSlots, (slot: PageSlot) => {
                       DetailPageContent({ film: slot.film, journal: this.journal, motion: this.motion, wide: this.wide,
                         onScrollTop: (id: string, top: number): void => { this.motion.setScrollTop(id, top) } })
                       .width(this.motion.stageW).height(this.motion.stageH).position({ x: 0, y: 0 })
@@ -1072,7 +1099,7 @@ export struct Detail {
                   .id('details').width('100%').height('100%').clip(true)
                   .hitTestBehavior(this.motion.exiting ? HitTestMode.None : HitTestMode.Default)
                   .parallelGesture(PanGesture({ direction: PanDirection.Horizontal, distance: 10 })
-                    .onActionStart((): void => this.onPagePanStart())
+                    .onActionStart((e: GestureEvent): void => this.onPagePanStart(e.offsetX))
                     .onActionUpdate((e: GestureEvent): void => this.onPagePanUpdate(e.offsetX))
                     .onActionEnd((e: GestureEvent): void => this.onPagePanEnd(e.velocityX))
                     .onActionCancel((): void => {
@@ -1115,6 +1142,7 @@ export struct Detail {
       clearTimeout(this.pendingExitTimer)
       this.stopClock()
       if (this.session === this.journal.detailSession) {
+        this.journal.detailBarVisible = false
         this.releaseHidden()
         this.journal.pages = []
       }
