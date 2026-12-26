@@ -96,7 +96,8 @@ export struct TicketScanner {
   @Builder
   viewer() {
     if (this.form.picture) {
-      TicketViewer({ pixels: this.form.picture, dismissPhoto: (): void => { this.showing = false } })
+      TicketViewer({ pixels: this.form.picture, reduced: this.journal.motionReduced,
+        dismissPhoto: (): void => { this.showing = false } })
     }
   }
 
@@ -143,7 +144,8 @@ export struct TicketScanner {
       if (this.form.picture) {
         Image(this.form.picture).width(52).height(66).borderRadius(8).objectFit(ImageFit.Cover)
           .border({ width: 1, color: line }).onClick((): void => { this.showing = true }).accessibilityText('查看票根原图')
-          .id('original').bindContentCover($$this.showing, this.viewer, { enableSafeArea: true, backgroundColor: '#121110' })
+          .id('original').bindContentCover($$this.showing, this.viewer, { enableSafeArea: true, backgroundColor: '#121110',
+            modalTransition: this.journal.motionReduced ? ModalTransition.NONE : ModalTransition.DEFAULT })
       } else {
         Image(this.form.adding ? $r('app.media.action_scan') : $r('app.media.action_album'))
           .width(52).height(66).objectFit(ImageFit.Contain).padding(13)

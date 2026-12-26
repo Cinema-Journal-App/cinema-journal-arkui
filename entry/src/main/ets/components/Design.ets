@@ -20,12 +20,23 @@ export const floatingTitle: NavigationTitleOptions = {
   paddingStart: LengthMetrics.vp(0), paddingEnd: LengthMetrics.vp(0)
 }
 
+// DIALOG 保留底页参与绘制，键盘和读屏只访问最上层的表单。
+export class PageFocus implements AttributeModifier<CommonAttribute> {
+  private readonly covered: boolean
+
+  constructor(covered: boolean) { this.covered = covered }
+
+  applyNormalAttribute(target: CommonAttribute): void {
+    target.focusable(!this.covered).accessibilityLevel(this.covered ? 'no-hide-descendants' : 'auto')
+  }
+}
+
 // 系统材质需要挂在 Navigation 或 NavDestination 的标题栏里。
 export class TitleMaterial implements AttributeModifier<CommonAttribute> {
   private readonly reduced: boolean
-  private readonly tint: ResourceColor
+  private readonly tint?: ResourceColor
 
-  constructor(reduced: boolean, tint: ResourceColor = Color.Transparent) {
+  constructor(reduced: boolean, tint?: ResourceColor) {
     this.reduced = reduced
     this.tint = tint
   }
@@ -33,27 +44,41 @@ export class TitleMaterial implements AttributeModifier<CommonAttribute> {
   applyNormalAttribute(target: CommonAttribute): void {
     if (deviceInfo.apiAvailable('26.0.0')) {
       if (uiMaterial.isImmersiveMaterialSupported()) {
-        const style: uiMaterial.ImmersiveOptions = {
-          style: uiMaterial.ImmersiveStyle.THIN, materialColor: this.tint, interactive: !this.reduced
-        }
-        if (!this.reduced) { style.lightEffect = {} }
-        target.systemMaterial(new uiMaterial.ImmersiveMaterial(style))
+        target.backgroundColor(Color.Transparent)
+        target.systemMaterial(new uiMaterial.ImmersiveMaterial({
+          style: uiMaterial.ImmersiveStyle.THIN, materialColor: this.tint, colorInvert: true,
+          interactive: !this.reduced, lightEffect: this.reduced ? null : {}
+        }))
+        return
       }
     }
+    target.backgroundColor(surface).borderWidth(0.8).borderColor(line)
+      .shadow({ radius: 10, offsetY: 3, color: '#14000000' })
   }
 }
 
-// 标题栏保留原生光感；普通浮层统一用 50% 底色着色的局部磨砂，文字与图标保持实色。
+// 普通浮层使用局部磨砂，底色和图标分别跟随主题。
+export class FloatingMaterial implements AttributeModifier<CommonAttribute> {
+  applyNormalAttribute(target: CommonAttribute): void {
+    target.backgroundColor($r('app.color.float_fill')).backgroundBlurStyle(BlurStyle.Thin)
+      .borderWidth(0.8).borderColor(line).shadow({ radius: 7, offsetY: 2, color: '#13000000' })
+  }
+}
+
+// 全屏放映和原图查看都使用深色底，控件不随片库的浅色主题反转。
+export class MediaMaterial implements AttributeModifier<CommonAttribute> {
+  applyNormalAttribute(target: CommonAttribute): void {
+    target.backgroundColor('#800D0C0B').backgroundBlurStyle(BlurStyle.Thin, { colorMode: ThemeColorMode.DARK })
+      .borderWidth(0.8).borderColor('#2EFFFFFF').shadow({ radius: 14, offsetY: 4, color: '#33000000' })
+  }
+}
+
 export function isDark(ui: UIContext): boolean {
   const rgb = themeColor(ui, paper) & 0xFFFFFF
   const r = (rgb >> 16) & 255
   const g = (rgb >> 8) & 255
   const b = rgb & 255
   return (r * 299 + g * 587 + b * 114) / 1000 < 128
-}
-
-export function floatFill(ui: UIContext): number {
-  return 0x80000000 + (themeColor(ui, surface) & 0xFFFFFF)
 }
 
 export function keyboardOpen(ui: UIContext): boolean {
@@ -70,22 +95,16 @@ export function keyboardOpen(ui: UIContext): boolean {
 export struct RoundAction {
   @Require @Param symbolImage: Resource
   @Require @Param labelText: string
-  @Param circleColor: ResourceColor = surface
-  @Param tint: Resource | number = ink
   @Param diameter: number = 44
   @Param glyphSize: number = 22
-  @Param frosted: boolean = true
+  @Param onBlack: boolean = false
   @Event act: () => void = () => {}
 
   build() {
     Button({ type: ButtonType.Circle }) {
-      Image(this.symbolImage).width(this.glyphSize).height(this.glyphSize).objectFit(ImageFit.Contain)
-        .colorFilter(iconColor(this.getUIContext(), this.tint))
+      SymbolGlyph(this.symbolImage).fontSize(this.glyphSize).fontColor([this.onBlack ? 0xFFFFFFFF : ink]).accessibilityLevel('no')
     }.width(this.diameter).height(this.diameter)
-    .backgroundColor(this.frosted && this.circleColor === surface ? floatFill(this.getUIContext()) : this.circleColor)
-    .backgroundBlurStyle(this.frosted ? BlurStyle.Thin : BlurStyle.NONE)
-    .border({ width: 0.8, color: line })
-    .shadow({ radius: 7, offsetY: 2, color: '#13000000' })
+    .attributeModifier(this.onBlack ? new MediaMaterial() : new FloatingMaterial())
     .accessibilityText(this.labelText).onClick((): void => { this.act() })
   }
 }
@@ -98,9 +117,10 @@ export struct BarAction {
   @Event act: () => void = () => {}
 
   build() {
-    Button(this.caption).id(this.actionId).fontSize(16).fontWeight(600).fontColor(this.available ? accent : muted)
-      .backgroundColor(surface).border({ width: 0.8, color: line }).height(44).padding({ left: 16, right: 16 })
-      .constraintSize({ minWidth: 64 }).shadow({ radius: 7, offsetY: 2, color: '#13000000' })
+    Button(this.caption, { type: ButtonType.Capsule }).id(this.actionId)
+      .fontSize(16).fontWeight(600).fontColor(this.available ? accent : muted)
+      .height(44).padding({ left: 16, right: 16 })
+      .constraintSize({ minWidth: 64 }).attributeModifier(new FloatingMaterial())
       .enabled(this.available).onClick((): void => this.act())
   }
 }

@@ -5,15 +5,14 @@ export const detailEntryMillis = 420
 export const detailExitMillis = 360
 export const detailGestureMillis = 420
 export const detailReturnDuration = 175
+export const ticketCorner = 16
 
-// 票根撕开与海报飞行的阶段划分：撕开只占开头 ticketLift 一段。
+// 海报在副券撕开途中起飞，纸面铺满后原票归位。
 export const ticketLift = 0.09
 export const ticketTearEnd = 0.24
+export const entryPaperEnd = 0.85
 export const entryTextStart = 0.24
 export const entryTextEnd = 0.85
-export const textExitEnd = 0.28
-export const clickPaperEnd = 0.74
-export const clickLanding = 0.88
 export const gestureTextEnd = 0.57
 export const gesturePaperFade = 0.84
 export const gestureLanding = 0.94
@@ -51,7 +50,8 @@ export interface SourceTarget {
   rect: RectVp // 窗口 vp 坐标
   leftCorner: number
   rightCorner: number
-  isTicket: boolean
+  kind: 'ticket' | 'poster' | 'hero'
+  lift: number
 }
 
 export interface DetailFrame {
@@ -117,13 +117,6 @@ export function posterWindowVisible(r: RectVp, pageW: number, pageH: number, top
   return bottom - top >= Math.min(r.height * 0.25, 40)
 }
 
-// 双栏或详情横向轻移的幅度，避免侧滑预览撞出边缘。
-export function detailSwipeX(width: number, poster: RectVp | undefined, edge: number, progress: number): number {
-  const room = !poster ? width : (edge < 0 ? poster.x : width - (poster.x + poster.width))
-  const peak = Math.min(width * 0.16, Math.max(0, room))
-  return edge * peak * 4 * progress * (1 - progress)
-}
-
 /**
  * 下拉、取消回弹与下提交退场的统一整页画面。
  * p 为退出进度（0=完全展开，1=完全收起），turn 为松手时锁定的进度（跟手时传 1）。
@@ -131,6 +124,7 @@ export function detailSwipeX(width: number, poster: RectVp | undefined, edge: nu
  * 因此局部点 p 在屏幕窗口中的位置为 O_win + (p.x * scaleX + tx, p.y * scaleY + ty)。
  */
 export function detailPullFrame(
+  base: DetailFrame,
   p: number,
   turn: number,
   w: number,
@@ -141,20 +135,22 @@ export function detailPullFrame(
   target: SourceTarget | undefined
 ): DetailFrame {
   const q = clamp(p, 0, 1)
-  if (q <= 0.0001 || w <= 0 || h <= 0) { return identityFrame(w, h) }
+  if (q <= 0 || w <= 0 || h <= 0) { return base }
   const drag = Math.min(q, turn)
-  const followY = detailPullResistance * drag / pullRange
+  const followY = base.ty + detailPullResistance * drag / pullRange
   const dragScale = 1 - 0.24 * drag
   const a = q > turn ? landingCurve(segment(q, turn, 1)) : 0
   const intro = clamp(q * 5, 0, 1)
+  const leftCorner = lerp(base.localCornerLX, detailCornerStart, intro)
+  const rightCorner = lerp(base.localCornerRX, detailCornerStart, intro)
   const shadow = detailShadow * 4 * q * (1 - q)
   const lpCx = localPoster.x + localPoster.width / 2
   const lpCy = localPoster.y + localPoster.height / 2
 
   if (target && target.rect.width >= detailMinTarget && target.rect.height >= detailMinTarget) {
     const tr = target.rect
-    const sx = lerp(dragScale, clamp(tr.width / Math.max(1, localPoster.width), 0.08, 1.2), a)
-    const sy = lerp(dragScale, clamp(tr.height / Math.max(1, localPoster.height), 0.08, 1.2), a)
+    const sx = lerp(dragScale, tr.width / localPoster.width, a)
+    const sy = lerp(dragScale, tr.height / localPoster.height, a)
     // 跟手围绕顶部水平中心缩小并下移；松手后保持当前画面，再把海报局部框中心平滑插值到落点中心。
     const followCenterX = originWinX + lpCx * dragScale + (w / 2) * (1 - dragScale)
     const followCenterY = originWinY + lpCy * dragScale + followY
@@ -165,20 +161,20 @@ export function detailPullFrame(
     const scaleX = Math.max(0.01, sx)
     const scaleY = Math.max(0.01, sy)
     // 左圆右直的票根封面用四边矩形插值，避免等比裁切错位。
-    const clipL = lerp(0, localPoster.x, a)
-    const clipT = lerp(0, localPoster.y, a)
-    const clipR = lerp(w, localPoster.x + localPoster.width, a)
-    const clipB = lerp(h, localPoster.y + localPoster.height, a)
-    const visualCornerL = lerp(detailCornerStart * intro, target.leftCorner, a)
-    const visualCornerR = lerp(detailCornerStart * intro, target.rightCorner, a)
+    const clipL = lerp(base.clipL, localPoster.x, a)
+    const clipT = lerp(base.clipT, localPoster.y, a)
+    const clipR = lerp(base.clipR, localPoster.x + localPoster.width, a)
+    const clipB = lerp(base.clipB, localPoster.y + localPoster.height, a)
+    const visualCornerL = lerp(leftCorner, target.leftCorner, a)
+    const visualCornerR = lerp(rightCorner, target.rightCorner, a)
     return {
       scaleX: scaleX, scaleY: scaleY, tx: tx, ty: ty,
       clipL: clipL, clipT: clipT, clipR: clipR, clipB: clipB,
       localCornerLX: visualCornerL / scaleX, localCornerLY: visualCornerL / scaleY,
       localCornerRX: visualCornerR / scaleX, localCornerRY: visualCornerR / scaleY,
       elevation: shadow * (1 - a),
-      alpha: 1,
-      paperAlpha: 1 - segment(a, gesturePaperFade, gestureLanding),
+      alpha: base.alpha,
+      paperAlpha: base.paperAlpha * (1 - segment(a, gesturePaperFade, gestureLanding)),
       landing: a
     }
   }
@@ -189,12 +185,12 @@ export function detailPullFrame(
     scaleX: dragScale, scaleY: dragScale,
     tx: (w / 2) * (1 - dragScale),
     ty: followY + exitY,
-    clipL: 0, clipT: 0, clipR: w, clipB: h,
-    localCornerLX: detailCornerStart * intro / dragScale, localCornerLY: detailCornerStart * intro / dragScale,
-    localCornerRX: detailCornerStart * intro / dragScale, localCornerRY: detailCornerStart * intro / dragScale,
+    clipL: base.clipL, clipT: base.clipT, clipR: base.clipR, clipB: base.clipB,
+    localCornerLX: leftCorner / dragScale, localCornerLY: leftCorner / dragScale,
+    localCornerRX: rightCorner / dragScale, localCornerRY: rightCorner / dragScale,
     elevation: shadow,
-    alpha: 1 - landingCurve(segment(q, turn, 0.92)),
-    paperAlpha: 1 - landingCurve(segment(q, turn, 0.88)),
+    alpha: base.alpha * (1 - landingCurve(segment(q, turn, 0.92))),
+    paperAlpha: base.paperAlpha * (1 - landingCurve(segment(q, turn, 0.88))),
     landing: a
   }
 }
@@ -209,26 +205,16 @@ export function detailEntryPaperFrame(
   h: number
 ): DetailFrame {
   const base = identityFrame(w, h)
-  const p = landingCurve(segment(entry, 0, 0.85))
-  if (entry <= 0.0001 || w <= 0 || h <= 0) {
-    base.clipL = sourceLocal.x
-    base.clipT = sourceLocal.y
-    base.clipR = sourceLocal.x + sourceLocal.width
-    base.clipB = sourceLocal.y + sourceLocal.height
-    base.localCornerLX = sourceLeftCorner
-    base.localCornerLY = sourceLeftCorner
-    base.localCornerRX = sourceRightCorner
-    base.localCornerRY = sourceRightCorner
-    return base
-  }
-  const e = 1 - (1 - p) * (1 - p)
+  const p = landingCurve(segment(entry, 0, entryPaperEnd))
+  const lift = landingCurve(segment(p, 0, 0.45))
+  const round = 1 - easeInOutCurve(segment(p, 0.72, 1))
   base.clipL = lerp(sourceLocal.x, 0, p)
   base.clipT = lerp(sourceLocal.y, 0, p)
   base.clipR = lerp(sourceLocal.x + sourceLocal.width, w, p)
   base.clipB = lerp(sourceLocal.y + sourceLocal.height, h, p)
-  base.localCornerLX = lerp(sourceLeftCorner, 0, e)
+  base.localCornerLX = lerp(sourceLeftCorner, detailCornerStart, lift) * round
   base.localCornerLY = base.localCornerLX
-  base.localCornerRX = lerp(sourceRightCorner, 0, e)
+  base.localCornerRX = lerp(sourceRightCorner, detailCornerStart, lift) * round
   base.localCornerRY = base.localCornerRX
   return base
 }
@@ -244,7 +230,6 @@ export function resolveSourceTarget(
   filmId: string,
   tickets: boolean,
   insets: WindowInsets,
-  stageOriginWin: RectVp,
   winW: number,
   winH: number
 ): SourceTarget | undefined {
@@ -281,8 +266,6 @@ export function resolveSourceTarget(
     x: pos.x, y: pos.y,
     width: ui.px2vp(size.width), height: ui.px2vp(size.height)
   }
-  // 相对窗口可视区判断；stageOriginWin 用于剔除窗口外偏移（例如抽屉/侧边栏位移后的残留）。
-  void stageOriginWin
   if (!sourceTargetUsable(rect, winW, winH, insets.top, insets.bottom) ||
     !posterWindowVisible(rect, winW, winH, insets.top, insets.bottom)) {
     return undefined
@@ -290,9 +273,10 @@ export function resolveSourceTarget(
   const isTicket = tickets && (originPrefix === 'wall-' || originPrefix === 'found-' || originPrefix === 'visits-')
   return {
     rect: rect,
-    leftCorner: isTicket ? 16 : 10,
+    leftCorner: isTicket ? ticketCorner : 10,
     rightCorner: isTicket ? 0 : 10,
-    isTicket: isTicket
+    kind: isTicket ? 'ticket' : originPrefix === 'hero-' ? 'hero' : 'poster',
+    lift: isTicket ? 0 : originPrefix === 'hero-' ? 15 : 9
   }
 }
 

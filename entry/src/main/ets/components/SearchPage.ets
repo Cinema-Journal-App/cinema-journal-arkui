@@ -4,11 +4,10 @@ import { Cinema, Film, YearBlock } from '../model/Library'
 import { logos } from '../model/Logos'
 import { TileLayout } from '../model/HomeFeed'
 import { CinemaHit, SearchFilter, SearchResults } from '../model/Discovery'
-import { accent, Chevron, iconColor, ink, line, muted, paper, SmallLabel, surface, themeColor } from './Design'
+import { floatingTitle, accent, Chevron, iconColor, ink, line, muted, paper, SmallLabel, surface, themeColor, PageFocus } from './Design'
 import { QueryField, ToolHeader } from './DiscoveryParts'
 import { LibraryTile, UndoBar } from './Home'
 import { minimalRevealScroll } from './TicketMotion'
-import { RouteMotion, motionFor } from '../model/RouteMotion'
 
 interface ChoiceOptions {
   label: string
@@ -65,7 +64,6 @@ export struct SearchPage {
   private firstDisplay: boolean = true
   private timer: number = -1
   private request: number = 0
-  @Local private routeM: RouteMotion = new RouteMotion()
 
   get filtered(): boolean {
     return !!(this.yearText || this.city || this.formatText || this.cinemaName || this.onlyPhoto || this.sortIndex)
@@ -297,11 +295,15 @@ export struct SearchPage {
     .scrollBar(BarState.Off).onScrollStart((): void => this.hideKeyboard())
   }
 
+  @Builder
+  header() {
+    ToolHeader({ inTitleBar: true, journal: this.journal, caption: '搜索与筛选', layoutAction: true })
+  }
+
   build() {
     NavDestination() {
       Stack() {
         Column() {
-          ToolHeader({ journal: this.journal, caption: '搜索与筛选', layoutAction: true })
           QueryField({ keyName: 'query', prompt: '片名、影院、城市、制式、备注', currentText: this.term,
             collapsible: true, focusChanged: (value: boolean): void => { this.typing = value },
             update: (text: string): void => { this.term = text; this.refresh(true, true) } })
@@ -331,23 +333,17 @@ export struct SearchPage {
           }
         }.width('100%').height('100%')
         if (this.journal.undoable) { UndoBar({ journal: this.journal, span: this.span }) }
-      }.width('100%').height('100%').padding(this.journal.insets.topAndSides).backgroundColor(paper).onAreaChange((oldArea: Area, area: Area): void => {
+      }.width('100%').height('100%').padding(this.journal.insets.belowTitle).backgroundColor(paper).onAreaChange((oldArea: Area, area: Area): void => {
         this.span = Number(area.width)
         this.scaleFactor = (this.getUIContext().getHostContext() as common.UIAbilityContext).config.fontSizeScale ?? 1
       })
-    }.hideTitleBar(true).onShown((): void => {
+    }.title({ builder: this.header, height: this.journal.insets.top + 60 }, floatingTitle).hideBackButton(true).onShown((): void => {
       if (this.firstDisplay) {
         this.firstDisplay = false
         this.getUIContext().getFocusController().requestFocus('query')
       }
     }).onBackPressed((): boolean => false)
-    .onReady((ctx: NavDestinationContext): void => {
-      this.routeM = motionFor(ctx.navDestinationId ?? '')
-    })
-    .translate({ x: this.routeM.dx, y: this.routeM.dy })
-    .brightness(1 - 0.16 * this.routeM.dim)
-    .shadow(this.routeM.shadow > 0.001
-      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
-      : { radius: 0, color: Color.Transparent })
+    .systemTransition(this.journal.pageTransition)
+    .attributeModifier(new PageFocus(this.journal.openForms > 0))
   }
 }

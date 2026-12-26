@@ -4,8 +4,7 @@ import { Film, spokenSummary } from '../model/Library'
 import { logos } from '../model/Logos'
 import { CinemaEdit, CinemaPreview, Footprint, Frequency, Proposal, SoundMark, Venue, VenueDesk, VenueFilter,
   VenueGroup, VenueTask } from '../model/Venues'
-import { accent, amber, Chevron, EmptyState, floatingTitle, iconColor, ink, keyboardOpen, line, mono, muted, onAccent, paper, serif, SmallLabel, surface, themeColor, TitleMaterial } from './Design'
-import { RouteMotion, motionFor } from '../model/RouteMotion'
+import { accent, amber, Chevron, EmptyState, floatingTitle, iconColor, ink, keyboardOpen, line, mono, muted, onAccent, paper, serif, SmallLabel, surface, themeColor, TitleMaterial, PageFocus } from './Design'
 import { Poster, PosterTile, PrintBadge } from './Poster'
 import { QueryField, ToolHeader } from './DiscoveryParts'
 import { SettingField } from './PanelParts'
@@ -25,7 +24,6 @@ export struct VenuePage {
   @Local private full: boolean = false
   @Local private fitMap: number = 0
   private request: number = 0
-  @Local private routeM: RouteMotion = new RouteMotion()
   private localBack?: () => boolean = undefined
 
   aboutToAppear(): void { this.refresh() }
@@ -71,8 +69,8 @@ export struct VenuePage {
   @Builder
   mapButton(symbol: Resource, tag: string, caption: string, act: () => void) {
     Row() {
-      SymbolGlyph(symbol).fontSize(20).fontColor([ink]).accessibilityLevel('no')
-    }.width(44).height(44).justifyContent(FlexAlign.Center).backgroundColor(surface).borderRadius(22)
+      SymbolGlyph(symbol).fontSize(20).fontColor([$r('sys.color.icon_primary')]).accessibilityLevel('no')
+    }.width(44).height(44).justifyContent(FlexAlign.Center).borderRadius(22)
     .attributeModifier(new TitleMaterial(this.journal.motionReduced, $r('app.color.map_tint'))).id(tag).accessibilityText(caption).onClick(act)
   }
 
@@ -86,11 +84,12 @@ export struct VenuePage {
           })
         Row() {
           if (this.city) {
-            Text(this.city).fontSize(15).fontColor(ink).fontWeight(FontWeight.Bold)
-              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-              .padding({ left: 16, right: 16, top: 9, bottom: 9 }).borderRadius(22)
-              .backgroundColor(surface).attributeModifier(new TitleMaterial(this.journal.motionReduced, $r('app.color.map_tint'))).id('cityCaption')
-              .onClick((): void => { this.fitMap++ })
+            Row() {
+              Text(this.city).fontSize(15).fontColor($r('sys.color.font_primary')).fontWeight(FontWeight.Bold)
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).id('cityCaption')
+            }.padding({ left: 16, right: 16 }).height(44).borderRadius(22)
+            .attributeModifier(new TitleMaterial(this.journal.motionReduced, $r('app.color.map_tint')))
+            .onClick((): void => { this.fitMap++ })
           }
         }.layoutWeight(1).justifyContent(FlexAlign.Center)
         this.mapButton(this.full ? $r('sys.symbol.xmark') : $r('sys.symbol.arrow_up_left_and_arrow_down_right'),
@@ -133,14 +132,8 @@ export struct VenuePage {
     }.title({ builder: this.mapTitle, height: this.journal.insets.top + mapTitleHeight }, floatingTitle)
     .hideTitleBar(this.page !== 'footprints').hideBackButton(true).backgroundColor(paper)
     .onBackPressed((): boolean => this.mapBack())
-    .onReady((ctx: NavDestinationContext): void => {
-      this.routeM = motionFor(ctx.navDestinationId ?? '')
-    })
-    .translate({ x: this.routeM.dx, y: this.routeM.dy })
-    .brightness(1 - 0.16 * this.routeM.dim)
-    .shadow(this.routeM.shadow > 0.001
-      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
-      : { radius: 0, color: Color.Transparent })
+    .systemTransition(this.journal.pageTransition)
+    .attributeModifier(new PageFocus(this.journal.openForms > 0))
   }
 }
 

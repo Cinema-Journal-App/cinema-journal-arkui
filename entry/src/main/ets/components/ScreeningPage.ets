@@ -1,19 +1,13 @@
 import displaySync from '@ohos.graphics.displaySync'
 import { common } from '@kit.AbilityKit'
-import { LengthMetrics, window } from '@kit.ArkUI'
+import { AnimatorResult, LengthMetrics, window } from '@kit.ArkUI'
 import { KeyCode } from '@kit.InputKit'
 import { styleBars } from '../model/WindowLayout'
 import { Journal } from '../model/Journal'
 import { Film } from '../model/Library'
-import { amber, iconColor, mono, paper, themeColor } from './Design'
-import { Poster, CoverImage, PrintBadge } from './Poster'
+import { amber, iconColor, MediaMaterial, mono, paper, themeColor, PageFocus } from './Design'
+import { backdropIndices, Poster, CoverImage, PrintBadge } from './Poster'
 import { Barcode, Perforation, TicketTags } from './Ticket'
-
-// 放映深色磨砂浮层统一从同一 50% 深底着色起调，配合 Thin 局部磨砂与实色图标、细边与单层外影。
-const CONTROL_FILL = '#800D0C0B'
-const CONTROL_BLUR = BlurStyle.Thin
-const CONTROL_EDGE = '#2EFFFFFF'
-const CONTROL_SHADOW: ShadowOptions = { radius: 14, offsetY: 4, color: '#33000000' }
 
 function screeningCaption(film: Film): string {
   return film.relativeDate ? '待看 · ' + film.relativeDate :
@@ -226,16 +220,12 @@ export struct ScreeningPage {
     this.hideAfterDrag = false
     this.visible = true
     this.controlsMounted = true
-    const seq = ++this.controlsSeq
+    this.controlsSeq++
     if (this.journal.motionReduced) {
       this.controlsAlpha = 1
     } else {
-      this.getUIContext().animateTo({
-        duration: 240, curve: Curve.EaseOut,
-        onFinish: (): void => { this.controlsAlpha = this.visible ? 1 : this.controlsAlpha }
-      }, (): void => { this.controlsAlpha = 1 })
+      this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseOut }, (): void => { this.controlsAlpha = 1 })
     }
-    if (seq !== this.controlsSeq) { return }
     this.scheduleHide()
   }
 
@@ -255,6 +245,7 @@ export struct ScreeningPage {
   private goTo(index: number, revealControls: boolean = true, immediate: boolean = false): void {
     const last = Math.max(0, this.order.length - 1)
     const target = clampNum(Math.round(index), 0, last)
+    this.turned = false
     this.current = target
     const dist = Math.abs(target - this.positionIndex)
     if (immediate || this.journal.motionReduced || dist > Math.max(4, this.order.length / 2)) {
@@ -268,11 +259,6 @@ export struct ScreeningPage {
     if (revealControls) { this.reveal() }
   }
 
-  private jump(index: number, user: boolean = true): void {
-    this.turned = false
-    this.goTo(index, user)
-  }
-
   // 舞台点击统一按本地横坐标分流，避免 3D 旋转卡命中轮廓偏差和子卡点击冒泡误触控制栏显隐。
   // 中间卡区：翻面/翻回；左右侧边卡区：有相邻影片时只跳片（不翻面、不改变控制栏显隐），到顶/到底的两侧空区视作空白轻点。
   private onStageTap(e: ClickEvent): void {
@@ -281,9 +267,9 @@ export struct ScreeningPage {
     const centerHalf = this.cover * .44
     const x = e.x
     if (x < half - centerHalf) {
-      if (this.centerIndex > 0) { this.jump(this.centerIndex - 1, false) } else { this.toggleControls() }
+      if (this.centerIndex > 0) { this.goTo(this.centerIndex - 1, false) } else { this.toggleControls() }
     } else if (x > half + centerHalf) {
-      if (this.centerIndex < this.order.length - 1) { this.jump(this.centerIndex + 1, false) } else { this.toggleControls() }
+      if (this.centerIndex < this.order.length - 1) { this.goTo(this.centerIndex + 1, false) } else { this.toggleControls() }
     } else {
       this.flip()
     }
@@ -321,6 +307,7 @@ export struct ScreeningPage {
   }
 
   private flip(): void {
+    this.current = this.centerIndex
     this.turned = !this.turned
     this.settleTargetOnly(this.current)
     if (this.visible) { this.scheduleHide() }
@@ -359,18 +346,19 @@ export struct ScreeningPage {
   private onPosFrame(): void {
     if (!this.clockRunning) { return }
     const now = Date.now()
-    const dt = Math.max(0.004, Math.min(0.032, (now - this.lastTickMs) / 1000))
+    const dt = Math.max(0, (now - this.lastTickMs) / 1000)
     this.lastTickMs = now
-    // 临界阻尼弹簧：k=omega^2, c=2*omega，从当前画面位置连续推进，支持中途打断保留速度且不越过首尾。
+    // 临界阻尼的解析解。掉帧时按实际时间推进，目标改变时保留当前速度。
     const omega = 17
-    const k = omega * omega
-    const c = 2 * omega
     const x = this.positionIndex
-    const accel = -k * (x - this.springTarget) - c * this.posVelocity
-    this.posVelocity += accel * dt
-    let next = x + this.posVelocity * dt
+    const distance = x - this.springTarget
+    const slope = this.posVelocity + omega * distance
+    const decay = Math.exp(-omega * dt)
+    let next = this.springTarget + (distance + slope * dt) * decay
+    this.posVelocity = (this.posVelocity - omega * slope * dt) * decay
     const last = Math.max(0, this.order.length - 1)
-    next = clampNum(next, 0, last)
+    // 边缘拉伸松手后从屏幕上的位置回弹。
+    next = clampNum(next, Math.min(0, x), Math.max(last, x))
     if (Math.abs(this.springTarget - next) < 0.003 && Math.abs(this.posVelocity) < 0.04) {
       next = this.springTarget
       this.positionIndex = next
@@ -399,7 +387,9 @@ export struct ScreeningPage {
   private panUpdate(offsetX: number): void {
     if (!this.dragging) { return }
     const stride = Math.max(40, this.cover * 0.72)
-    this.positionIndex = this.edgePos(this.dragOrigin - offsetX / stride)
+    const last = this.order.length - 1
+    const edge = clampNum(this.dragOrigin, 0, last)
+    this.positionIndex = this.edgePos(edge + (this.dragOrigin - edge) * 4 - offsetX / stride)
   }
 
   private panFinish(velocityX: number, cancelled: boolean): void {
@@ -449,6 +439,7 @@ export struct ScreeningPage {
       return
     }
     this.scrubbing = false
+    this.turned = false
     this.current = clampNum(Math.round(n), 0, last)
     this.settleTargetOnly(this.current)
     this.restartAfterAction()
@@ -504,11 +495,30 @@ export struct ScreeningPage {
   }
 
   @Builder
+  backdrop() {
+    Repeat<number>(backdropIndices(this.sliderValue)).each((page: RepeatItem<number>) => {
+      Stack() {
+        Row().width('100%').height('100%').linearGradient({ angle: 180, colors: [
+          ['#3A' + this.order[page.item].topColor.slice(1), 0], ['#64' + this.order[page.item].topColor.slice(1), .36],
+          ['#080605', .59], ['#000000', 1]
+        ] })
+        if (this.order[page.item].poster?.poster) {
+          CoverImage({ path: this.order[page.item].poster?.poster ?? '', pixels: 342, backdrop: true }).opacity(.26)
+        }
+      }.width('100%').height('100%').backgroundColor(Color.Black).hitTestBehavior(HitTestMode.None)
+      .opacity(Math.min(1, 1 + this.sliderValue - page.item))
+    }).key((index: number): string => this.order[index].record.id)
+    Row().width('100%').height('100%').hitTestBehavior(HitTestMode.None).linearGradient({ angle: 180, colors: [
+      ['#59000000', 0], ['#00080605', .33], ['#080605', .67], ['#000000', 1]
+    ] })
+  }
+
+  @Builder
   stage() {
     Stack({ alignContent: Alignment.Top }) {
       Repeat<number>(this.visibleCards).each((i: RepeatItem<number>) => {
         ReelCard({ film: this.order[i.item], cardWidth: this.cover, radius: this.radius, delta: i.item - this.positionIndex,
-          turned: i.item === this.centerIndex && this.turned, moving: this.dragging || this.scrubbing,
+          turned: i.item === this.centerIndex && this.turned,
           reduced: this.journal.motionReduced })
           .zIndex(10 - Math.abs(this.centerIndex - i.item)).id('cover-' + this.order[i.item].record.id)
       }).key((i: number): string => this.order[i].record.id)
@@ -574,26 +584,14 @@ export struct ScreeningPage {
       Image($r('app.media.shuffle')).colorFilter(iconColor(this.getUIContext(), this.shuffled ? amber : 0xFFFFFFFF))
         .width(44).height(44).padding(12).id('shuffle').accessibilityText(this.shuffled ? '按顺序' : '随机')
         .onClick((): void => this.shuffle())
-    }.backgroundColor(CONTROL_FILL).backgroundBlurStyle(CONTROL_BLUR).borderRadius(24).padding({ left: 5, right: 5 })
-    .border({ color: CONTROL_EDGE, width: 0.8 })
-    .shadow(CONTROL_SHADOW)
-
+    }.borderRadius(24).padding({ left: 5, right: 5 }).attributeModifier(new MediaMaterial())
   }
 
   build() {
     NavDestination() {
       Stack() {
         if (this.span > 0 && this.tall > 0 && this.order.length) {
-          Row().width('100%').height('100%').hitTestBehavior(HitTestMode.None).linearGradient({ angle: 180, colors: [
-            ['#3A' + this.film.topColor.slice(1), 0], ['#64' + this.film.topColor.slice(1), .36], ['#080605', .59], ['#000000', 1]
-          ] })
-          if (this.film.poster?.poster) {
-            CoverImage({ path: this.film.poster?.poster ?? '', pixels: 342, backdrop: true })
-              .blur(this.getUIContext().vp2px(60)).opacity(.26).hitTestBehavior(HitTestMode.None)
-          }
-          Row().width('100%').height('100%').hitTestBehavior(HitTestMode.None).linearGradient({ angle: 180, colors: [
-            ['#59000000', 0], ['#00080605', .33], ['#080605', .67], ['#000000', 1]
-          ] })
+          this.backdrop()
           // 舞台与字幕之外的底层空白承接层：与 stage 互为兄弟节点，子卡点击不会冒泡到这里。
           Row().width('100%').height('100%').id('screeningBlank').onClick((): void => this.toggleControls())
           Row() {
@@ -612,9 +610,7 @@ export struct ScreeningPage {
               Row() {
                 Image($r('sys.media.ohos_ic_public_close')).fillColor(Color.White).width(16).height(16)
                   .colorFilter(iconColor(this.getUIContext(), 0xFFFFFFFF))
-              }.width(36).height(36).justifyContent(FlexAlign.Center).backgroundColor(CONTROL_FILL)
-              .backgroundBlurStyle(CONTROL_BLUR).borderRadius(18)
-              .border({ color: CONTROL_EDGE, width: 0.8 }).shadow(CONTROL_SHADOW)
+              }.width(36).height(36).justifyContent(FlexAlign.Center).borderRadius(18).attributeModifier(new MediaMaterial())
             }.width(44).height(44).opacity(this.controlsAlpha)
             .id('closePlay').accessibilityText('退出放映').onClick((): void => this.journal.back())
             .position({ right: this.journal.insets.right + 14, top: this.journal.insets.top + 10 })
@@ -639,7 +635,8 @@ export struct ScreeningPage {
       }.width('100%').height('100%').backgroundColor(Color.Black)
       .onAreaChange((old: Area, area: Area): void => { this.windowWidth = Number(area.width); this.tall = Number(area.height) })
       .id('screening').focusable(true).defaultFocus(true).focusOnTouch(true)
-    }.hideTitleBar(true).onShown((): void => { this.show() }).onHidden((): void => this.leave())
+    }.hideTitleBar(true).attributeModifier(new PageFocus(this.journal.openForms > 0))
+    .onShown((): void => { this.show() }).onHidden((): void => this.leave())
     .onKeyEventDispatch((e: KeyEvent): boolean => this.handleKey(e))
     .onBackPressed((): boolean => { if (this.turned) { this.flip(); return true }; return false })
   }
@@ -652,31 +649,51 @@ struct ReelCard {
   @Require @Param delta: number
   @Require @Param cardWidth: number
   @Param reduced: boolean = false
-  @Param moving: boolean = false
   @Param turned: boolean = false
-  @Local reverse: boolean = false
   @Local flipDeg: number = 0
-  private flipTimer: number = -1
+  private flipAnimator?: AnimatorResult
 
   aboutToAppear(): void {
-    this.reverse = this.turned
     this.flipDeg = this.turned ? 180 : 0
   }
-  aboutToDisappear(): void { clearTimeout(this.flipTimer) }
+
+  aboutToDisappear(): void {
+    this.flipAnimator?.cancel()
+    this.flipAnimator = undefined
+  }
 
   @Monitor('turned')
   turn(): void {
-    clearTimeout(this.flipTimer)
     if (this.reduced) {
-      this.reverse = this.turned
+      this.flipAnimator?.cancel()
+      this.flipAnimator = undefined
       this.flipDeg = this.turned ? 180 : 0
-    } else {
-      this.getUIContext().animateTo({ duration: 380, curve: Curve.EaseInOut }, (): void => {
-        this.flipDeg = this.turned ? 180 : 0
-      })
-      this.flipTimer = setTimeout((): void => { this.reverse = this.turned }, 190)
+      return
     }
+    if (this.flipAnimator) {
+      this.flipAnimator.reverse()
+      return
+    }
+    const animator = this.getUIContext().createAnimator({
+      duration: 380, easing: 'ease-in-out', delay: 0, fill: 'forwards', direction: 'normal',
+      iterations: 1, begin: this.flipDeg, end: this.turned ? 180 : 0
+    })
+    animator.onFrame = (angle: number): void => { this.flipDeg = angle }
+    animator.onFinish = (): void => {
+      this.flipDeg = this.turned ? 180 : 0
+      this.flipAnimator = undefined
+    }
+    this.flipAnimator = animator
+    animator.play()
   }
+
+  @Computed
+  get angle(): number {
+    return this.flipDeg - (this.reduced ? 0 : Math.sign(this.delta) * 56 * this.blend)
+  }
+
+  @Computed
+  get reverse(): boolean { return this.angle >= 90 }
 
   @Computed
   get distance(): number { return Math.abs(this.delta) }
@@ -719,7 +736,7 @@ struct ReelCard {
         .position({ top: this.cardWidth * 1.5 + 3 }).hitTestBehavior(HitTestMode.None).accessibilityLevel('no-hide-descendants')
       }
     }.width(this.cardWidth).height(this.cardWidth * 1.5).margin({ top: this.cardWidth * .027 })
-    .rotate({ y: 1, angle: (this.reduced ? 0 : -Math.sign(this.delta) * 56 * this.blend) + this.flipDeg,
+    .rotate({ y: 1, angle: this.angle,
       perspective: -this.getUIContext().vp2px(this.cardWidth) / 24 })
     .scale({ x: this.factor, y: this.factor }).translate({ x: this.shift })
     .opacity(Math.min(1, Math.max(0, (this.radius - this.distance) / .85)))

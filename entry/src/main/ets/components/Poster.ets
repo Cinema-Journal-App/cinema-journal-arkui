@@ -5,11 +5,18 @@ import { Film } from '../model/Library'
 import { logos } from '../model/Logos'
 import { amber, ink, mono, muted, serif, iconColor, themeColor } from './Design'
 
+// 翻过整数页时沿用已显示的海报图层，避免重新解码期间闪回底色。
+export function backdropIndices(position: number): number[] {
+  const lo = Math.floor(position)
+  return position === lo ? [lo] : [lo, lo + 1]
+}
+
 @ComponentV2
 export struct CoverImage {
   @Require @Param path: string
   @Param pixels: number = 342
   @Param backdrop: boolean = false
+  @Param inFlight: boolean = false
   @Local source: string = ''
   private job: number = 0
 
@@ -33,8 +40,15 @@ export struct CoverImage {
   build() {
     Stack() {
       if (this.source) {
-        Image(this.source).objectFit(ImageFit.Cover).width('100%').height('100%')
-          .id((this.backdrop ? 'backdrop-' : 'poster-') + this.pixels + this.path)
+        if (this.backdrop) {
+          // 只取背景色，转场时不会闪出另一张清晰海报。
+          Image(this.source).objectFit(ImageFit.Cover).width('100%').height('100%')
+            .sourceSize({ width: this.getUIContext().px2vp(6), height: this.getUIContext().px2vp(9) })
+            .interpolation(ImageInterpolation.High).id('backdrop-' + this.pixels + this.path)
+        } else {
+          Image(this.source).objectFit(ImageFit.Cover).width('100%').height('100%')
+            .syncLoad(this.inFlight).autoResize(!this.inFlight).id('poster-' + this.pixels + this.path)
+        }
       }
     }.width('100%').height('100%').hitTestBehavior(HitTestMode.None)
   }
@@ -47,7 +61,8 @@ export struct Poster {
   @Param posterHeight: number = 0
   @Param corner: number = 10
   @Param lift: number = 9
-  @Param showStatus: boolean = false
+  @Param badgeAlpha: number = 0
+  @Param inFlight: boolean = false
   @Param pixels: number = 342
 
   private letterScale(): number {
@@ -64,11 +79,11 @@ export struct Poster {
       Text('影 见').fontSize(Math.max(7, this.posterWidth * 0.065) + 'vp').fontColor('#69FFFFFF')
         .position({ right: this.posterWidth * 0.09, bottom: this.posterWidth * 0.09 })
       if (this.film.poster?.poster) {
-        CoverImage({ path: this.film.poster?.poster ?? '', pixels: this.pixels })
+        CoverImage({ path: this.film.poster?.poster ?? '', pixels: this.pixels, inFlight: this.inFlight })
       }
-      if (this.film.upcoming && this.showStatus) {
+      if (this.film.upcoming && this.badgeAlpha > 0) {
         Text('待看').fontSize(10).fontColor('#191004').fontWeight(FontWeight.Bold)
-          .backgroundColor(amber).borderRadius(16).padding({ left: 7, right: 7, top: 2, bottom: 2 })
+          .backgroundColor(amber).borderRadius(16).padding({ left: 7, right: 7, top: 2, bottom: 2 }).opacity(this.badgeAlpha)
           .position(this.posterHeight && this.film.poster?.poster ? { left: 6, top: 6 } : { right: 6, top: 6 })
       }
     }.width(this.posterWidth).height(this.posterHeight || this.posterWidth * 1.5)
@@ -89,7 +104,7 @@ export struct PosterTile {
 
   build() {
     Column() {
-      Poster({ film: this.film, posterWidth: this.tileWidth, showStatus: true }).id(this.marker).opacity(this.lifted ? 0 : 1)
+      Poster({ film: this.film, posterWidth: this.tileWidth, badgeAlpha: 1 }).id(this.marker).opacity(this.lifted ? 0 : 1)
       Text(this.film.record.title).fontSize(13).fontColor(ink).fontWeight(FontWeight.Medium)
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 8, bottom: 3, left: 2, right: 2 })
       Row({ space: 5 }) {

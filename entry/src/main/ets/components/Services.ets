@@ -2,7 +2,6 @@ import { Journal } from '../model/Journal'
 import { allowedEndpoint, checkService, FilmProvider, ReaderConfig, ServiceResult } from '../model/Accounts'
 import { accent, ink, line, paper, surface } from './Design'
 import { FormSheet, PanelBar, PanelChoice, PanelHeading, PanelHint, SettingField, SettingLine, SettingRow } from './PanelParts'
-import { RouteMotion, motionFor } from '../model/RouteMotion'
 
 @Styles
 function keyCard() {
@@ -71,47 +70,35 @@ export struct KeysPanel {
   @Require @Param journal: Journal
   @Local tmdb?: string
   @Local omdb?: string
-  @Local private routeM: RouteMotion = new RouteMotion()
 
   build() {
-    NavDestination() {
-      FormSheet({ journal: this.journal }) {
-        Column() {
-          PanelBar({ journal: this.journal, titleText: '海报与评分',
-            done: (): void => { this.journal.saveMovieKeys(this.tmdb, this.omdb) } })
-          Scroll() {
+    FormSheet({ journal: this.journal }) {
+      Column() {
+        PanelBar({ journal: this.journal, titleText: '海报与评分',
+          done: (): void => { this.journal.saveMovieKeys(this.tmdb, this.omdb) } })
+        Scroll() {
+          Column() {
+            PanelHeading({ caption: '海报 · TMDB' })
             Column() {
-              PanelHeading({ caption: '海报 · TMDB' })
-              Column() {
-                SettingField({ caption: 'TMDB API Key（v3）', keyName: 'tmdb', secret: true,
-                  currentText: this.tmdb ?? this.journal.keys.tmdb, update: (text: string): void => { this.tmdb = text } })
-                ServiceCheckRow({ service: 'checkTmdb', secret: this.tmdb ?? this.journal.keys.tmdb })
-              }.keyCard()
-              PanelHint({ caption: '可在 themoviedb.org 申请 v3 API Key。' })
-              PanelHeading({ caption: 'IMDb 评分 · OMDb' })
-              Column() {
-                SettingField({ caption: 'OMDb API Key（可不填）', keyName: 'omdb', secret: true,
-                  currentText: this.omdb ?? this.journal.keys.omdb, update: (text: string): void => { this.omdb = text } })
-                ServiceCheckRow({ service: 'checkOmdb', secret: this.omdb ?? this.journal.keys.omdb })
-              }.keyCard()
-              PanelHint({ caption: '可在 omdbapi.com 申请，用于 IMDb、烂番茄和 Metacritic 评分。' })
-              PanelHint({ caption: this.journal.keys.sync?.syncAPIKeys ?
-                '已开启 Key 同步。清空后保存，也会在其他设备清空。' : 'Key 仅保存在本机安全存储中。' })
-            }.alignItems(HorizontalAlign.Start).width('100%').constraintSize({ maxWidth: 720 })
-            .padding({ left: 16, right: 16, bottom: this.journal.panelBottom + 48 })
-          }.width('100%').layoutWeight(1).align(Alignment.Top).enabled(!this.journal.busy)
-        }.backgroundColor(paper).width('100%').height('100%')
-      }
-    }.hideTitleBar(true).mode(this.journal.largeWindow ? NavDestinationMode.DIALOG : NavDestinationMode.STANDARD)
-    .onBackPressed((): boolean => false)
-    .onReady((ctx: NavDestinationContext): void => {
-      this.routeM = motionFor(ctx.navDestinationId ?? '')
-    })
-    .translate({ x: this.routeM.dx, y: this.routeM.dy })
-    .brightness(1 - 0.16 * this.routeM.dim)
-    .shadow(this.routeM.shadow > 0.001
-      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
-      : { radius: 0, color: Color.Transparent })
+              SettingField({ caption: 'TMDB API Key（v3）', keyName: 'tmdb', secret: true,
+                currentText: this.tmdb ?? this.journal.keys.tmdb, update: (text: string): void => { this.tmdb = text } })
+              ServiceCheckRow({ service: 'checkTmdb', secret: this.tmdb ?? this.journal.keys.tmdb })
+            }.keyCard()
+            PanelHint({ caption: '可在 themoviedb.org 申请 v3 API Key。' })
+            PanelHeading({ caption: 'IMDb 评分 · OMDb' })
+            Column() {
+              SettingField({ caption: 'OMDb API Key（可不填）', keyName: 'omdb', secret: true,
+                currentText: this.omdb ?? this.journal.keys.omdb, update: (text: string): void => { this.omdb = text } })
+              ServiceCheckRow({ service: 'checkOmdb', secret: this.omdb ?? this.journal.keys.omdb })
+            }.keyCard()
+            PanelHint({ caption: '可在 omdbapi.com 申请，用于 IMDb、烂番茄和 Metacritic 评分。' })
+            PanelHint({ caption: this.journal.keys.sync?.syncAPIKeys ?
+              '已开启 Key 同步。清空后保存，也会在其他设备清空。' : 'Key 仅保存在本机安全存储中。' })
+          }.alignItems(HorizontalAlign.Start).width('100%').constraintSize({ maxWidth: 720 })
+          .padding({ left: 16, right: 16, bottom: this.journal.panelBottom + 48 })
+        }.width('100%').layoutWeight(1).align(Alignment.Top).enabled(!this.journal.busy)
+      }.backgroundColor(paper).width('100%').height('100%')
+    }
   }
 }
 
@@ -123,7 +110,6 @@ export struct VisionPanel {
   @Local gateway: string = ''
   @Local apiKey: string = ''
   @Local modelName: string = ''
-  @Local private routeM: RouteMotion = new RouteMotion()
   private secrets: Record<string, string> = {}
   private models: Record<string, string> = {}
 
@@ -215,41 +201,30 @@ export struct VisionPanel {
   }
 
   build() {
-    NavDestination() {
-      FormSheet({ journal: this.journal }) {
-        Column() {
-          PanelBar({ journal: this.journal, titleText: '识别电影票', allowSave: this.validGateway, done: (): void => this.save() })
-          Scroll() {
+    FormSheet({ journal: this.journal }) {
+      Column() {
+        PanelBar({ journal: this.journal, titleText: '识别电影票', allowSave: this.validGateway, done: (): void => this.save() })
+        Scroll() {
+          Column() {
+            PanelHeading({ caption: '识别方式' })
             Column() {
-              PanelHeading({ caption: '识别方式' })
-              Column() {
-                PanelChoice({ labels: ['本机识别', '云端 AI'], chosen: this.cloud ? '云端 AI' : '本机识别', idPrefix: 'visionMode',
-                  selectOption: (name: string): void => { this.cloud = name === '云端 AI' } })
-              }.keyCard().padding(8)
-              PanelHint({ caption: this.cloud ? '识别时将遮住检测到的票码，把处理后的图片和票面文字发送给所选服务商。遮盖失败时只用本机识别。识票 Key 仅存本机，检查 Key 只查询可用模型。' : '票面图片和文字留在本机，可离线识别，无需 API Key。' })
-              if (this.cloud) {
-                this.services()
-              } else {
-                PanelHeading({ caption: '当前本机引擎' })
-                SettingRow({ caption: '本机规则解析', rowId: 'localEngine', detailText: 'Core Vision Kit',
-                  glyph: $r('app.media.action_scan') }).backgroundColor(surface).borderRadius(24)
-                PanelHint({ caption: '从票面提取片名、日期、影院、座位和票价。带问号的内容请对照原图核对后再保存。' })
-              }
-              if (!this.validGateway) { PanelHint({ caption: '请填写有效的自定义 HTTPS 地址，或清空地址。', failed: true }) }
-            }.alignItems(HorizontalAlign.Start).width('100%').constraintSize({ maxWidth: 720 })
-            .padding({ left: 16, right: 16, bottom: this.journal.panelBottom + 48 })
-          }.width('100%').layoutWeight(1).align(Alignment.Top).enabled(!this.journal.busy)
-        }.backgroundColor(paper).width('100%').height('100%')
-      }
-    }.hideTitleBar(true).mode(this.journal.largeWindow ? NavDestinationMode.DIALOG : NavDestinationMode.STANDARD)
-    .onBackPressed((): boolean => false)
-    .onReady((ctx: NavDestinationContext): void => {
-      this.routeM = motionFor(ctx.navDestinationId ?? '')
-    })
-    .translate({ x: this.routeM.dx, y: this.routeM.dy })
-    .brightness(1 - 0.16 * this.routeM.dim)
-    .shadow(this.routeM.shadow > 0.001
-      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
-      : { radius: 0, color: Color.Transparent })
+              PanelChoice({ labels: ['本机识别', '云端 AI'], chosen: this.cloud ? '云端 AI' : '本机识别', idPrefix: 'visionMode',
+                selectOption: (name: string): void => { this.cloud = name === '云端 AI' } })
+            }.keyCard().padding(8)
+            PanelHint({ caption: this.cloud ? '识别时将遮住检测到的票码，把处理后的图片和票面文字发送给所选服务商。遮盖失败时只用本机识别。识票 Key 仅存本机，检查 Key 只查询可用模型。' : '票面图片和文字留在本机，可离线识别，无需 API Key。' })
+            if (this.cloud) {
+              this.services()
+            } else {
+              PanelHeading({ caption: '当前本机引擎' })
+              SettingRow({ caption: '本机规则解析', rowId: 'localEngine', detailText: 'Core Vision Kit',
+                glyph: $r('app.media.action_scan') }).backgroundColor(surface).borderRadius(24)
+              PanelHint({ caption: '从票面提取片名、日期、影院、座位和票价。带问号的内容请对照原图核对后再保存。' })
+            }
+            if (!this.validGateway) { PanelHint({ caption: '请填写有效的自定义 HTTPS 地址，或清空地址。', failed: true }) }
+          }.alignItems(HorizontalAlign.Start).width('100%').constraintSize({ maxWidth: 720 })
+          .padding({ left: 16, right: 16, bottom: this.journal.panelBottom + 48 })
+        }.width('100%').layoutWeight(1).align(Alignment.Top).enabled(!this.journal.busy)
+      }.backgroundColor(paper).width('100%').height('100%')
+    }
   }
 }

@@ -221,6 +221,20 @@ class Journal(DeviceCase):
         event('keyEvent', 'Back')
         self.find('film-p03')
 
+    def test_form_early_back(self):
+        self.reset()
+        origin = self.find('add')['bounds']
+        for button, content in [('add', 'save'), ('menuSettings', 'settingsScroll')]:
+            if button == 'menuSettings':
+                self.openMore()
+            self.tap(button)
+            event('keyEvent', 'Back')
+            time.sleep(.6)
+            self.assertEqual(self.find('add')['bounds'], origin)
+            self.assertFalse(any(v['id'] == content for v in self.dump()))
+        self.tap('stats')
+        self.find('statsPager')
+
     def test_detail_early_back_and_immediate_next(self):
         self.reset()
         self.tap('film-p02')
@@ -263,6 +277,128 @@ class Journal(DeviceCase):
         lifted = [v.get('id') for v in vs
                   if (v.get('id') or '').startswith('wall-') and str(v.get('opacity', v.get('Opacity', '1'))) == '0']
         self.assertEqual(lifted, [], f'返回后来源卡仍处于隐藏态: {lifted}')
+
+    def test_tap_return_during_ticket_entry(self):
+        self.reset()
+        self.openMore()
+        self.tap('layout-tickets')
+        time.sleep(.6)
+        # 首页统计键与详情返回键共用顶栏左侧的位置。
+        bx, by = center(self.find('stats'))
+        # 覆盖展开前段，以及按下返回时仍在展开、抬手时已展开的交接点。
+        for delay in (0.06, 0.31):
+            x, y = center(self.find('film-p01'))
+            shell(f'uitest uiInput click {x} {y}; sleep {delay}; uitest uiInput click {bx} {by}')
+            self.wait_detail_closed()
+            ids = {v.get('id') for v in self.dump()}
+            self.assertIn('feed', ids)
+            self.assertTrue(ids.isdisjoint({'detailStage', 'detailFlyingPoster', 'statsPager'}), delay)
+        self.openMore()
+        self.tap('layout-wall')
+
+    def test_pull_during_entry(self):
+        self.reset()
+        for layout in ('tickets', 'wall'):
+            self.openMore()
+            self.tap('layout-' + layout)
+            time.sleep(.5)
+            stats = self.find('stats')
+            _, top, _, bottom = map(int, re.findall(r'-?\d+', stats['bounds']))
+            height = bottom - top
+            x, y = center(self.find('feed'))
+            start = center(stats)[1]
+            # 浮动顶栏与正在展开的纸面都可以作为下拉起点。
+            for origin, distance, speed in [(start, 4 * height, 2400), (y, height, 450)]:
+                sx, sy = center(self.find('film-p01'))
+                shell(f'uitest uiInput click {sx} {sy}; uitest uiInput swipe {x} {origin} {x} {origin + distance} {speed}')
+                time.sleep(.55)
+                ids = {v['id'] for v in self.dump()}
+                self.assertNotIn('detailFlyingPoster', ids, layout)
+                if origin == start:
+                    self.assertNotIn('detailStage', ids, layout)
+                else:
+                    self.assertIn('title-p01', ids, layout)
+                    self.swipe(self.find('details'), 'left')
+                    self.find('2 / 36')
+                    event('swipe', x, y, x, y + 4 * height, 2400)
+                    self.wait_detail_closed()
+                    self.assertFalse(any(v['id'] == 'detailStage' for v in self.dump()), layout)
+
+    def test_short_pull_then_swipe_and_return(self):
+        self.reset()
+        self.tap('film-p02')
+        self.find('2 / 36')
+        time.sleep(.5)
+        poster = self.find('detailPoster-p02')
+        x, y = center(poster)
+        # 返回键高 44 vp，慢拉一个按钮高度应回弹。
+        _, top, _, bottom = map(int, re.findall(r'-?\d+', self.find('back')['bounds']))
+        event('swipe', x, y, x, y + bottom - top, 450)
+        time.sleep(.4)
+        # 居中海报的左右边界可能落在半像素上。
+        after = self.find('detailPoster-p02')
+        for before, current in zip(re.findall(r'-?\d+', poster['bounds']), re.findall(r'-?\d+', after['bounds'])):
+            self.assertAlmostEqual(int(before), int(current), delta=1)
+        self.assertFalse(any(v['id'] == 'detailFlyingPoster' for v in self.dump()))
+        self.swipe(self.find('details'), 'left')
+        self.find('3 / 36')
+        self.tap('back')
+        self.wait_detail_closed()
+        self.assertFalse(any(v['id'] == 'detailStage' for v in self.dump()))
+        self.tap('film-p02')
+        self.find('2 / 36')
+
+    def test_detail_scroll_survives_paging_away(self):
+        self.reset()
+        self.tap('film-p01')
+        self.find('1 / 36')
+        time.sleep(.55)
+        x0, y0, x1, y1 = map(int, re.findall(r'-?\d+', self.find('details')['bounds']))
+        x, y = (x0 + x1) // 2, (y0 + y1) // 2
+        start = center(self.find('title-p01'))[1]
+        event('swipe', x, y, x, y - (y1 - y0) // 6, 700)
+        time.sleep(.7)
+        scrolled = center(self.find('title-p01'))[1]
+        self.assertLess(scrolled, start - 60)
+        # 连翻两次让第一场离开三页窗口，再从第三场退回。
+        left, right = x0 + 90, x1 - 90
+        for a, b, number in [(right, left, 2), (right, left, 3), (left, right, 2), (left, right, 1)]:
+            event('swipe', a, y, b, y, 2200)
+            self.find(f'{number} / 36')
+            time.sleep(.4)
+        self.assertAlmostEqual(center(self.find('title-p01'))[1], scrolled, delta=4)
+
+    def test_pull_keeps_visible_home_still_after_paging(self):
+        self.reset()
+        y = center(self.find('counts'))[1]
+        self.tap('film-p02')
+        self.find('2 / 36')
+        time.sleep(.5)
+        self.swipe(self.find('details'), 'left')
+        self.find('3 / 36')
+        x, mid = center(self.find('details'))
+        event('swipe', x, mid // 2, x, mid + mid // 2, 2200)
+        self.wait_detail_closed()
+        self.assertFalse(any(v['id'] == 'detailStage' for v in self.dump()))
+        self.assertAlmostEqual(center(self.find('counts'))[1], y, delta=2)
+
+    def test_back_reveals_adjacent_row_after_search(self):
+        self.reset()
+        self.tap('search')
+        self.find('query')
+        self.tap('toolBack')
+        self.find('counts')
+        self.tap('film-p02')
+        self.find('2 / 36')
+        time.sleep(.5)
+        for number in (3, 4):
+            self.swipe(self.find('details'), 'left')
+            self.find(f'{number} / 36')
+        self.tap('back')
+        self.wait_detail_closed()
+        self.assertFalse(any(v['id'] == 'detailStage' for v in self.dump()))
+        self.tap('film-p04')
+        self.find('4 / 36')
 
     def test_detail_swipe_from_hero_fallback_keeps_home_position(self):
         self.reset()

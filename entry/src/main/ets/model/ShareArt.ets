@@ -17,6 +17,7 @@ export interface ReportArt {
 export interface ShareImage {
   path: string
   height: number
+  variant: CardLayout
 }
 
 export interface ArtPhoto {

@@ -8,8 +8,7 @@ import { PosterTile } from './Poster'
 import { Hero } from './Hero'
 import { TicketCard } from './Ticket'
 import { canMinimalReveal, minimalRevealScroll } from './TicketMotion'
-import { RouteMotion, RoutePose, buildRouteTransition, formRouteNames, motionFor, pose, releaseMotion } from '../model/RouteMotion'
-import { accent, amber, confirmDelete, floatingTitle, ink, isDark, line, onAccent, paper, paperTint, RoundAction, surface } from './Design'
+import { accent, amber, confirmDelete, FloatingMaterial, floatingTitle, ink, isDark, onAccent, paper, paperTint, PageFocus } from './Design'
 
 @ComponentV2
 export struct Home {
@@ -24,14 +23,11 @@ export struct Home {
   @Local currentYear: number = 0
   @Local rail: number = 0
   @Local private addPress: boolean = false
-  private navWidth: number = 0
-  private navHeight: number = 0
   private scroller: Scroller = new Scroller()
   private first: number = 0
   private last: number = 0
   private anchorId: string = ''
   private hideTimer: number = -1
-  private revealTuneTimer: number = -1
   private repositionTimer: number = -1
 
   @Computed
@@ -48,7 +44,6 @@ export struct Home {
 
   aboutToDisappear(): void {
     clearTimeout(this.hideTimer)
-    clearTimeout(this.revealTuneTimer)
     clearTimeout(this.repositionTimer)
     this.journal.unregisterReveal('home', this.revealSource)
   }
@@ -59,8 +54,6 @@ export struct Home {
     const ui = this.getUIContext()
     const box = ui.getFrameNodeById('feed')
     if (!box || !box.isAttached()) { return false }
-    const bpos = box.getPositionToWindowWithTransform()
-    const viewBottomVp = bpos.y + ui.px2vp(box.getMeasuredSize().height)
     const node = ui.getFrameNodeById('wall-' + id)
     if (node && node.isAttached()) {
       if (!canMinimalReveal(ui, 'wall-' + id, 'feed', this.headerHeight, 32)) { return false }
@@ -68,71 +61,19 @@ export struct Home {
       this.anchorId = id
       return true
     }
-    // Repeat virtualScroll 回收了屏外节点：用 ui.getFrameNodeById 直接查已挂载真实卡片的几何位置估算目标行距离。
-    const positions = new Map<number, number>()
-    const heights = new Map<number, number>()
-    for (const frow of this.feed.rows) {
-      for (const fid of frow.ids) {
-        if (positions.size >= 16) { break }
-        const fn = ui.getFrameNodeById('film-' + fid)
-        if (fn && fn.isAttached()) {
-          const rIdx = this.feed.index.get(fid)
-          if (rIdx !== undefined) {
-            positions.set(rIdx, fn.getPositionToWindowWithTransform().y)
-            heights.set(rIdx, ui.px2vp(fn.getMeasuredSize().height))
-          }
-        }
-      }
+    // List 与 HomeFeed 的行号均包含第 0 行推荐卡。只在详情盖住底页时露出紧邻的虚拟行。
+    if (row !== this.first - 1 && row !== this.last + 1) { return false }
+    if (row < this.first) {
+      this.jumpToRow(row)
+    } else {
+      this.scroller.scrollToIndex(row, false, ScrollAlign.END)
     }
-    if (positions.size === 0) { return false }
-    let refRow = -1
-    let refTop = 0
-    let bestDiff = 999999
-    positions.forEach((topVp: number, r: number): void => {
-      const d = Math.abs(r - row)
-      if (d < bestDiff) { bestDiff = d; refRow = r; refTop = topVp }
-    })
-    if (refRow < 0) { return false }
-    let pitch = 0
-    positions.forEach((topVp: number, r: number): void => {
-      if (r !== refRow && Math.abs(r - refRow) === 1) {
-        const p = Math.abs(topVp - refTop)
-        if (pitch === 0 || p < pitch) { pitch = p }
-      }
-    })
-    if (pitch < 40) { pitch = (heights.get(refRow) ?? 240) + 18 }
-    const estTop = refTop + (row - refRow) * pitch
-    // 目标行必须紧邻当前可视范围（上方不超过 1 行、下方顶部不超过屏幕底边下 0.8 行以内）才做最小露出。
-    if (estTop + pitch < this.headerHeight - 8 || estTop > viewBottomVp + pitch * 0.8) { return false }
-
-    const savedOffset = this.scroller.currentOffset().yOffset
-    const expectedSession = this.journal.detailSession
-    const above = estTop < this.headerHeight
-    this.scroller.scrollToIndex(row, false, above ? ScrollAlign.START : ScrollAlign.CENTER)
-    clearTimeout(this.revealTuneTimer)
-    const tune = (attempt: number): void => {
-      if (this.journal.detailSession !== expectedSession) {
-        this.scroller.scrollTo({ xOffset: 0, yOffset: savedOffset, animation: false })
-        return
-      }
-      // Repeat.virtualScroll 在滚动后需等下一帧挂载新行；近邻行窗口内短间隔重试，超时仍未露出才回滚原位。
-      const ok = minimalRevealScroll(ui, this.scroller, 'wall-' + id, 'feed', this.headerHeight, '', 32)
-      if (!ok) {
-        if (attempt < 5) {
-          this.revealTuneTimer = setTimeout((): void => tune(attempt + 1), 32)
-        } else {
-          this.scroller.scrollTo({ xOffset: 0, yOffset: savedOffset, animation: false })
-        }
-      }
-    }
-    this.revealTuneTimer = setTimeout((): void => tune(0), 24)
     this.anchorId = id
     return true
   }
 
   @Monitor('journal.anchor', 'journal.tickets', 'span', 'fontScale')
   reposition(): void {
-    clearTimeout(this.revealTuneTimer)
     clearTimeout(this.repositionTimer)
     const requested = this.journal.anchor
     if (requested) {
@@ -156,7 +97,6 @@ export struct Home {
   }
 
   private jumpToRow(row: number): void {
-    clearTimeout(this.revealTuneTimer)
     this.scroller.scrollToIndex(row, false, ScrollAlign.START,
       { extraOffset: LengthMetrics.vp(row === 0 ? 0 : -this.headerHeight) })
   }
@@ -241,7 +181,7 @@ export struct Home {
     Stack({ alignContent: Alignment.TopEnd }) {
       if (this.dragLabel) {
         Text(this.dragLabel).fontSize(14).fontWeight(FontWeight.Medium).fontColor(ink).maxLines(1)
-          .backgroundColor(surface).border({ width: 0.8, color: line }).padding({ left: 14, right: 14 })
+          .attributeModifier(new FloatingMaterial()).padding({ left: 14, right: 14 })
           .borderRadius(18).height(36)
           .margin({ right: 56 }).offset({ y: Math.max(0, (this.rail - 36) * this.thumb) })
           .hitTestBehavior(HitTestMode.None)
@@ -250,10 +190,11 @@ export struct Home {
         Text(this.dragLabel ? '≡' : this.currentYear.toString()).textAlign(TextAlign.Center)
           .fontSize(this.dragLabel ? 18 : 12).fontWeight(FontWeight.Bold).maxLines(1)
           .fontColor(ink).height(36).width(this.dragLabel ? 36 : 54)
-          .borderRadius(18).backgroundColor(surface).border({ width: 0.8, color: line }).margin({ right: 5 })
+          .borderRadius(18).attributeModifier(new FloatingMaterial()).margin({ right: 5 })
           .offset({ y: Math.max(0, (this.rail - 36) * this.thumb) })
       }.width(60).height('100%').onTouch((e: TouchEvent): void => { this.seek(e) })
     }.width(196).height('calc(100% - ' + (this.headerHeight + this.journal.insets.bottom + 112) + 'vp)')
+    .transition(TransitionEffect.OPACITY.animation({ duration: this.journal.motionReduced ? 0 : 160, curve: Curve.EaseOut }))
     .position({ right: 0, top: this.headerHeight + 12 }).hitTestBehavior(HitTestMode.Transparent)
     .onAreaChange((oldArea: Area, area: Area): void => { this.rail = Number(area.height) })
   }
@@ -312,8 +253,7 @@ export struct Home {
           this.jumpToRow(this.feed.headers.get(year) ?? 0)
         } })
     }.width('100%').padding(this.journal.insets.topAndSides)
-    .translate({ x: this.journal.homeMotion.dx, y: this.journal.homeMotion.dy })
-    .brightness(1 - 0.16 * this.journal.homeMotion.dim)
+    .attributeModifier(new PageFocus(this.journal.openForms > 0))
   }
 
   @Builder
@@ -332,8 +272,8 @@ export struct Home {
       }
       Row().height(this.headerHeight + 8).width('100%').position({ top: 0 })
         .linearGradient({ angle: 180, colors: [
-          [paperTint(this.getUIContext(), 'FF'), 0], [paperTint(this.getUIContext(), 'F0'), .55],
-          [paperTint(this.getUIContext(), 'BB'), .80], [paperTint(this.getUIContext(), '00'), 1]
+          [paperTint(this.getUIContext(), 'FF'), 0], [paperTint(this.getUIContext(), 'DB'), .39],
+          [paperTint(this.getUIContext(), '70'), .68], [paperTint(this.getUIContext(), '00'), 1]
         ] }).hitTestBehavior(HitTestMode.None)
       if (this.journal.library.items.length > 0) {
         if (this.showTimeline && this.feed.rows.length > 12 && this.feed.marks.length > 0) {
@@ -352,7 +292,7 @@ export struct Home {
         .position({ right: 20, bottom: this.journal.insets.bottom + 16 })
         .id('add').accessibilityText('新增记录')
         .onTouch((e: TouchEvent): void => {
-          if (e.type === TouchType.Down) { this.addPress = true }
+          if (e.type === TouchType.Down) { this.addPress = !this.journal.motionReduced }
           else if (e.type === TouchType.Up || e.type === TouchType.Cancel) { this.addPress = false }
         })
         .onClick((): void => this.journal.edit())
@@ -366,97 +306,16 @@ export struct Home {
     })
   }
 
-  private routeTransition(from: NavContentInfo, to: NavContentInfo,
-    operation: NavigationOperation): NavigationAnimatedTransition | undefined {
-    const journal = this.journal
-    if (journal.motionReduced) { return undefined }
-    const fromName = from.name ?? ''
-    const toName = to.name ?? ''
-    const isPush = operation === NavigationOperation.PUSH
-    if ((isPush && toName === 'detail') || (!isPush && fromName === 'detail')) { return undefined }
-    if (fromName === 'screening' || toName === 'screening') { return undefined }
-    const activeIsForm = formRouteNames.includes(isPush ? toName : fromName)
-    if (activeIsForm && journal.largeWindow) { return undefined }
-    if ((isPush && to.mode === NavDestinationMode.DIALOG) || (!isPush && from.mode === NavDestinationMode.DIALOG)) { return undefined }
-    const w = this.navWidth > 0 ? this.navWidth : 360
-    const h = this.navHeight > 0 ? this.navHeight : 800
-    const pick = (info: NavContentInfo): RouteMotion | undefined => {
-      if (info.name === 'detail') { return undefined }
-      if (!info.name) { return journal.homeMotion }
-      return motionFor(info.navDestinationId ?? '')
-    }
-    const fromM = pick(from)
-    const toM = pick(to)
-    let fromStart: RoutePose
-    let toStart: RoutePose
-    let fromEnd: RoutePose
-    let toEnd: RoutePose
-    if (activeIsForm) {
-      if (isPush) {
-        fromStart = pose(0, 0, 0, 0)
-        toStart = pose(0, h, 0, 0)
-        fromEnd = pose(0, 0, 1, 0)
-        toEnd = pose(0, 0, 0, 0)
-      } else {
-        fromStart = pose(0, 0, 0, 0)
-        toStart = pose(0, 0, 1, 0)
-        fromEnd = pose(0, h, 0, 0)
-        toEnd = pose(0, 0, 0, 0)
-      }
-    } else {
-      if (isPush) {
-        fromStart = pose(0, 0, 0, 0)
-        toStart = pose(w, 0, 0, 1)
-        fromEnd = pose(-0.22 * w, 0, 1, 0)
-        toEnd = pose(0, 0, 0, 0)
-      } else {
-        fromStart = pose(0, 0, 0, 1)
-        toStart = pose(-0.22 * w, 0, 1, 0)
-        fromEnd = pose(w, 0, 0, 0)
-        toEnd = pose(0, 0, 0, 0)
-      }
-    }
-    const fromId = from.navDestinationId ?? ''
-    const cleanUp = (success: boolean): void => {
-      if (fromM) { fromM.shadow = 0 }
-      if (toM) { toM.shadow = 0 }
-      if (!success || (!isPush && !toName) || this.journal.routes.size() === 0) {
-        if (!isPush && !toName || this.journal.routes.size() === 0) {
-          this.journal.homeMotion.dx = 0
-          this.journal.homeMotion.dy = 0
-          this.journal.homeMotion.dim = 0
-          this.journal.homeMotion.alpha = 1
-        }
-        if (!success && fromM) {
-          fromM.dx = 0; fromM.dy = 0; fromM.dim = 0; fromM.alpha = 1
-        }
-        if (!success && toM) {
-          toM.dx = 0; toM.dy = 0; toM.dim = 0; toM.alpha = 1
-        }
-      }
-      if (!isPush && fromName) { releaseMotion(fromId) }
-    }
-    return buildRouteTransition(this.getUIContext(), fromM, toM,
-      fromStart, toStart, fromEnd, toEnd, 280, cleanUp)
-  }
-
   build() {
     Navigation(this.journal.routes) {
       Column() { this.shelf() }.width('100%').height('100%').padding(this.journal.insets.sides)
-        .translate({ x: this.journal.homeMotion.dx, y: this.journal.homeMotion.dy })
-        .brightness(1 - 0.16 * this.journal.homeMotion.dim)
+        .attributeModifier(new PageFocus(this.journal.openForms > 0))
     }.mode(NavigationMode.Stack).navDestination(this.destination).hideToolBar(true)
     .title({ builder: this.header, height: this.headerHeight }, floatingTitle).titleMode(NavigationTitleMode.Mini).hideBackButton(true)
     .width('100%').height('100%').backgroundColor(paper)
-    .customNavContentTransition((from: NavContentInfo, to: NavContentInfo,
-      operation: NavigationOperation): NavigationAnimatedTransition | undefined => {
-      return this.routeTransition(from, to, operation)
-    })
     .onAreaChange((oldArea: Area, area: Area): void => {
-      this.navWidth = Number(area.width)
-      this.navHeight = Number(area.height)
-      this.journal.navWidthVp = this.navWidth
-      this.journal.navHeightVp = this.navHeight
+      this.journal.navWidthVp = Number(area.width)
+      this.journal.navHeightVp = Number(area.height)
     })
   }
 }
@@ -492,7 +351,7 @@ export struct LibraryTile {
 
   @Monitor('journal.detailOpening')
   watchOpening(): void {
-    if (this.journal.detailOpening) {
+    if (this.journal.detailOpening && !this.journal.motionReduced) {
       if (this.journal.selected === this.recordId && Date.now() - this.lastDownAt < 1000) { this.openedHere = true }
     } else {
       this.openedHere = false
@@ -511,7 +370,7 @@ export struct LibraryTile {
       if (this.film) {
         if (this.journal.tickets) {
           TicketCard({ film: this.film, marker: this.marker, lifted: this.journal.lifting === this.marker,
-            torn: this.journal.tearing === this.marker, tear: this.journal.tearing === this.marker ? this.journal.tearProgress : -1,
+            tear: this.journal.lifting === this.marker ? this.journal.tearProgress : 0,
             tileWidth: this.grid.tile, tall: this.grid.ticketHeight,
             coverWidth: this.grid.coverWidth, tabWidth: this.grid.tabWidth,
             splitPrice: this.grid.splitPrice, showAdmit: this.grid.showAdmit })
@@ -526,7 +385,7 @@ export struct LibraryTile {
       y: this.pressing || (this.openedHere && this.journal.detailOpening) ? 0.97 : 1 })
     .animation({ duration: 180, curve: Curve.EaseOut })
     .onTouch((e: TouchEvent): void => {
-      if (e.type === TouchType.Down) { this.pressing = true; this.lastDownAt = Date.now() }
+      if (e.type === TouchType.Down && !this.journal.motionReduced) { this.pressing = true; this.lastDownAt = Date.now() }
       else if (e.type === TouchType.Up || e.type === TouchType.Cancel) { this.pressing = false }
     })
     .accessibilityGroup(true).accessibilityText(this.film ? spokenSummary(this.film) : '')

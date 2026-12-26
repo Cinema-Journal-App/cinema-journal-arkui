@@ -1,6 +1,6 @@
 import { Journal } from '../model/Journal'
 import { localDay } from '../model/Library'
-import { accent, BarAction, Chevron, iconColor, ink, line, muted, paper, RoundAction, surface } from './Design'
+import { accent, BarAction, Chevron, iconColor, ink, line, muted, paper, RoundAction, surface, PageFocus } from './Design'
 
 @ComponentV2
 export struct FormSheet {
@@ -8,25 +8,56 @@ export struct FormSheet {
   @Param sideBySide: boolean = false
   @Param preview: boolean = false
   @Require @BuilderParam content: () => void
+  @Param blockBack: boolean = false
+  @Event shown: () => void = () => {}
+  @Event leaving: () => void = () => {}
+  private depth: number = 0
+
+  aboutToAppear(): void {
+    this.depth = ++this.journal.openForms
+  }
+
+  aboutToDisappear(): void { this.journal.openForms-- }
+
+  @Computed
+  get covered(): boolean { return this.depth < this.journal.openForms }
+
+  @Computed
+  get formTransition(): NavigationSystemTransitionType {
+    if (this.journal.motionReduced) { return NavigationSystemTransitionType.NONE }
+    return this.journal.largeWindow ? NavigationSystemTransitionType.FADE : NavigationSystemTransitionType.SLIDE_BOTTOM
+  }
 
   build() {
-    Stack() {
-      if (this.journal.largeWindow) {
-        Column().width('100%').height('100%').backgroundColor('#66000000').hitTestBehavior(HitTestMode.Block)
-      }
-      Column() {
-        this.content()
-      }.width(this.journal.largeWindow
-        ? 'calc(100% - ' + (2 * Math.max(20, this.journal.insets.left, this.journal.insets.right)) + 'vp)' : '100%')
-      .height(this.journal.largeWindow
-        ? 'calc(100% - ' + (2 * Math.max(28, this.journal.insets.top, this.journal.insets.bottom)) + 'vp)' : '100%')
-      .padding(this.journal.largeWindow ? 0 : this.journal.insets.topAndSides)
-      .constraintSize({
-        maxWidth: this.journal.largeWindow ? (this.sideBySide ? 1200 : 580) : '100%',
-        maxHeight: this.journal.largeWindow ? (this.sideBySide || this.preview ? 880 : 680) : '100%'
-      })
-      .backgroundColor(paper).borderRadius(this.journal.largeWindow ? 30 : 0).clip(true)
-    }.width('100%').height('100%')
+    NavDestination() {
+      Stack() {
+        if (this.journal.largeWindow) {
+          Column().width('100%').height('100%').backgroundColor(this.depth > 1 ? Color.Transparent : '#66000000')
+            .hitTestBehavior(HitTestMode.Block)
+        }
+        Stack() {
+          this.content()
+          if (this.journal.largeWindow && this.covered && (this.sideBySide || this.preview)) {
+            Column().width('100%').height('100%').backgroundColor('#66000000')
+              .transition(TransitionEffect.OPACITY.animation({ duration: this.journal.motionReduced ? 0 : 160 }))
+          }
+        }.width(this.journal.largeWindow
+          ? 'calc(100% - ' + (2 * Math.max(20, this.journal.insets.left, this.journal.insets.right)) + 'vp)' : '100%')
+        .height(this.journal.largeWindow
+          ? 'calc(100% - ' + (2 * Math.max(28, this.journal.insets.top, this.journal.insets.bottom)) + 'vp)' : '100%')
+        .padding(this.journal.largeWindow ? 0 : this.journal.insets.topAndSides)
+        .constraintSize({
+          maxWidth: this.journal.largeWindow ? (this.sideBySide ? 1200 : 580) : '100%',
+          maxHeight: this.journal.largeWindow ? (this.sideBySide || this.preview ? 880 : 680) : '100%'
+        })
+        .backgroundColor(paper).borderRadius(this.journal.largeWindow ? 30 : 0).clip(true)
+      }.width('100%').height('100%')
+    }.hideTitleBar(true).mode(NavDestinationMode.DIALOG)
+    .systemTransition(this.formTransition)
+    .attributeModifier(new PageFocus(this.covered))
+    .onBackPressed((): boolean => this.blockBack)
+    .onShown((): void => this.shown())
+    .onWillDisappear((): void => this.leaving())
   }
 }
 
@@ -43,10 +74,10 @@ export struct PanelBar {
     Row() {
       Row() {
         if (this.canReturn) {
-          RoundAction({ symbolImage: $r('app.media.action_back'), labelText: '返回', diameter: 44, glyphSize: 22,
+          RoundAction({ symbolImage: $r('sys.symbol.chevron_backward'), labelText: '返回', diameter: 44, glyphSize: 22,
             act: (): void => this.journal.back() }).id('panelBack')
         }
-      }.width(44)
+      }.width(64)
       Text(this.titleText).fontSize(17).fontWeight(600).fontColor(ink)
         .layoutWeight(1).textAlign(TextAlign.Center).maxLines(2).minFontSize(13).maxFontSize(17)
       BarAction({ actionId: 'panelDone', caption: this.rightText, available: this.allowSave && !this.journal.busy,

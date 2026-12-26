@@ -3,9 +3,9 @@ import { BusinessError } from '@kit.BasicServicesKit'
 import { WindowInsets } from '../model/WindowLayout'
 import { map, mapCommon, MapComponent } from '@kit.MapKit'
 import { Coordinate, fromMap, mapPosition } from '../model/Venues'
-import { accent, amber, ink, isDark, muted, surface, themeColor } from './Design'
+import { accent, amber, FloatingMaterial, ink, isDark, muted, surface, themeColor } from './Design'
 
-export const mapTitleHeight: number = 62
+export const mapTitleHeight: number = 60
 
 export interface MapPin {
   key: string
@@ -399,8 +399,8 @@ export struct MapCanvas {
           pick: this.pick, locate: this.locate })
       }
       if (this.center) {
-        Button(this.street ? '轮廓图' : (this.unavailable ? '重试街道图' : '街道图')).fontColor(accent)
-          .fontSize(13).backgroundColor(surface).height(38).id('switchMap')
+        Button(this.street ? '轮廓图' : (this.unavailable ? '重试街道图' : '街道图'), { type: ButtonType.Capsule })
+          .fontColor(accent).fontSize(13).height(44).attributeModifier(new FloatingMaterial()).id('switchMap')
           .margin({ top: this.insets ? this.insets.top + mapTitleHeight : 9, right: (this.insets?.right ?? 0) + 9 })
           .onClick((): void => { this.street = !this.street; this.unavailable = false })
         if (this.unavailable) {

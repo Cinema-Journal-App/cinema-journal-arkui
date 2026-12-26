@@ -1,3 +1,5 @@
+import { uiMaterial } from '@kit.ArkUI'
+import { deviceInfo } from '@kit.BasicServicesKit'
 import { Journal, themeNames } from '../model/Journal'
 import { MonthMark } from '../model/HomeFeed'
 import { YearBlock } from '../model/Library'
@@ -55,12 +57,10 @@ export struct Toolbar {
   @Builder
   menuRow(glyph: Resource, label: string, tag: string, checked: boolean, arrow: boolean, act: () => void) {
     Row({ space: 12 }) {
-      Image(glyph).width(20).height(20).objectFit(ImageFit.Contain)
-        .colorFilter(iconColor(this.getUIContext(), ink)).accessibilityLevel('no')
+      SymbolGlyph(glyph).fontSize(20).fontColor([ink]).accessibilityLevel('no')
       Text(label).fontSize(15).fontColor(ink).fontWeight(FontWeight.Medium).layoutWeight(1).maxLines(1)
       if (checked) {
-        Image($r('app.media.action_check')).width(18).height(18).objectFit(ImageFit.Contain)
-          .colorFilter(iconColor(this.getUIContext(), accent)).id('check-' + tag).accessibilityLevel('no')
+        SymbolGlyph($r('sys.symbol.checkmark')).fontSize(18).fontColor([accent]).id('check-' + tag).accessibilityLevel('no')
       } else if (arrow) {
         Chevron({ tint: muted }).accessibilityLevel('no')
       }
@@ -71,17 +71,16 @@ export struct Toolbar {
   @Builder
   yearsPanel() {
     Row({ space: 8 }) {
-      Image($r('sys.media.ohos_ic_public_arrow_left')).width(20).height(20)
-        .colorFilter(iconColor(this.getUIContext(), ink)).accessibilityLevel('no')
+      SymbolGlyph($r('sys.symbol.chevron_backward')).fontSize(20).fontColor([ink]).accessibilityLevel('no')
       Text('返回').fontSize(15).fontColor(ink).fontWeight(FontWeight.Medium)
     }.height(46).padding({ left: 16, right: 16 }).id('yearMenuBack')
     .onClick((): void => { this.menuPage = 'main' })
     this.menuDivider()
-    this.menuRow($r('sys.media.ohos_ic_public_arrow_up'), '回到顶部', 'menuTop', false, false, (): void => {
+    this.menuRow($r('sys.symbol.arrow_up'), '回到顶部', 'menuTop', false, false, (): void => {
       this.closeAnd((): void => this.jump(0))
     })
     ForEach(this.journal.library.sections, (y: YearBlock) => {
-      this.menuRow($r('app.media.calendar'), y.year + ' 年   ·   ' + y.count + ' 部', 'menuYear-' + y.year, false, false, (): void => {
+      this.menuRow($r('sys.symbol.calendar'), y.year + ' 年   ·   ' + y.count + ' 部', 'menuYear-' + y.year, false, false, (): void => {
         this.closeAnd((): void => this.jump(y.year))
       })
     }, (y: YearBlock): string => String(y.year))
@@ -89,27 +88,27 @@ export struct Toolbar {
 
   @Builder
   mainMenu() {
-    this.menuRow($r('app.media.grid'), '海报墙', 'layout-wall', !this.journal.tickets, false, (): void => {
+    this.menuRow($r('sys.symbol.square_grid_2x2'), '海报墙', 'layout-wall', !this.journal.tickets, false, (): void => {
       const change = this.journal.tickets
       this.closeAnd((): void => { if (change) { this.journal.toggleLayout() } })
     })
-    this.menuRow($r('app.media.ticket'), '票根卡片', 'layout-tickets', this.journal.tickets, false, (): void => {
+    this.menuRow($r('sys.symbol.rectangle_grid_1x2'), '票根卡片', 'layout-tickets', this.journal.tickets, false, (): void => {
       const change = !this.journal.tickets
       this.closeAnd((): void => { if (change) { this.journal.toggleLayout() } })
     })
     this.menuDivider()
-    this.menuRow($r('app.media.calendar'), '跳转年份', 'jumpYear', false, true, (): void => {
+    this.menuRow($r('sys.symbol.calendar'), '跳转年份', 'jumpYear', false, true, (): void => {
       this.menuPage = 'years'
     })
     if (this.journal.library.items.length > 0) {
       this.menuDivider()
-      this.menuRow($r('app.media.action_screen'), '全部放映', 'playAll', false, false, (): void => {
+      this.menuRow($r('sys.symbol.play_square'), '全部放映', 'playAll', false, false, (): void => {
         this.closeAnd((): void => this.journal.play())
       })
-      this.menuRow($r('app.media.shuffle'), '随机放映', 'playRandom', false, false, (): void => {
+      this.menuRow($r('sys.symbol.shuffle'), '随机放映', 'playRandom', false, false, (): void => {
         this.closeAnd((): void => this.journal.play(0, '', true))
       })
-      this.menuRow($r('app.media.stats'), '观影统计', 'statsEntry', false, false, (): void => {
+      this.menuRow($r('sys.symbol.histogram'), '观影统计', 'statsEntry', false, false, (): void => {
         this.closeAnd((): void => this.journal.panel('stats'))
       })
     }
@@ -117,19 +116,19 @@ export struct Toolbar {
     Text('主题').fontSize(12).fontColor(muted).fontWeight(FontWeight.Medium).width('100%')
       .padding({ left: 18, right: 18, top: 4, bottom: 6 })
     Row() {
-      ReviewSwitch({ labels: themeNames, choice: themeNames.indexOf(this.journal.appearance), tag: 'menuTheme',
+      ReviewSwitch({ labels: themeNames, choice: themeNames.indexOf(this.journal.appearance), tag: 'menuTheme', reduced: this.journal.motionReduced,
         select: (idx: number): void => {
           this.closeAnd((): void => this.journal.changeTheme(themeNames[idx]))
         } })
     }.width('100%').justifyContent(FlexAlign.Center).padding({ bottom: 4 })
-    this.menuRow($r('app.media.action_film'), '减少动态效果', 'reduceMotion', this.journal.reduced, false, (): void => {
+    this.menuRow($r('sys.symbol.film'), '减少动态效果', 'reduceMotion', this.journal.reduced, false, (): void => {
       this.closeAnd((): void => this.journal.toggleMotion())
     })
     this.menuDivider()
-    this.menuRow($r('app.media.action_sort'), '设置', 'menuSettings', false, false, (): void => {
+    this.menuRow($r('sys.symbol.gearshape'), '设置', 'menuSettings', false, false, (): void => {
       this.closeAnd((): void => this.journal.panel('settings'))
     })
-    this.menuRow($r('sys.media.ohos_ic_public_add'), '新增记录', 'menuAdd', false, false, (): void => {
+    this.menuRow($r('sys.symbol.plus'), '新增记录', 'menuAdd', false, false, (): void => {
       this.closeAnd((): void => this.journal.edit())
     })
   }
@@ -146,8 +145,35 @@ export struct Toolbar {
       }.width('100%').padding({ top: 8, bottom: 8 })
     }.width('100%').height(this.menuMax())
     .align(Alignment.Top).scrollBar(BarState.Off)
-    .backgroundColor(surface).borderRadius(26).clip(true)
-    .border({ width: 0.7, color: line })
+  }
+
+  private menuOptions(): CustomPopupOptions {
+    const options: CustomPopupOptions = {
+      builder: (): void => this.moreMenu(),
+      placement: Placement.BottomRight,
+      enableArrow: false,
+      autoCancel: true,
+      targetSpace: 8,
+      width: 276,
+      radius: 26,
+      onStateChange: (e: PopupVisibleChange): void => {
+        this.moreOpen = e.isVisible
+        if (e.isVisible) { this.menuPage = 'main' } else { this.lastMenuCloseMs = Date.now() }
+        this.journal.setOverlay('moreMenu', e.isVisible)
+      }
+    }
+    if (deviceInfo.apiAvailable('26.0.0')) {
+      if (uiMaterial.isImmersiveMaterialSupported()) {
+        options.systemMaterial = new uiMaterial.ImmersiveMaterial({
+          style: uiMaterial.ImmersiveStyle.THICK, lightEffect: this.journal.motionReduced ? null : {}
+        })
+        return options
+      }
+    }
+    options.popupColor = surface
+    options.backgroundBlurStyle = BlurStyle.NONE
+    options.shadow = { radius: 20, offsetY: 6, color: '#26000000' }
+    return options
   }
 
   private syncLabel(): string {
@@ -163,8 +189,8 @@ export struct Toolbar {
       if (this.journal.syncing) {
         LoadingProgress().width(21).height(21).color(accent)
       } else {
-        Image($r('app.media.refresh')).colorFilter(iconColor(this.getUIContext(), ink)).width(21).height(21)
-          .draggable(false)
+        SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(20).fontColor([$r('sys.color.icon_primary')])
+          .accessibilityLevel('no')
         if (this.journal.syncError) {
           Text('!').fontSize(11).fontWeight(FontWeight.Bold).fontColor(Color.White).textAlign(TextAlign.Center)
             .backgroundColor('#BE3530').width(14).height(14).borderRadius(7).offset({ x: 9, y: -7 })
@@ -184,49 +210,36 @@ export struct Toolbar {
     Row() {
       if (this.journal.library.items.length > 0) {
         Row() {
-          Image($r('app.media.stats')).colorFilter(iconColor(this.getUIContext(), ink)).width(44).height(44).padding(10)
-            .objectFit(ImageFit.Contain).id('stats').accessibilityText('观影统计').onClick((): void => this.journal.panel('stats'))
-        }.backgroundColor(surface).borderRadius(24).border({ color: line, width: 0.8 })
-        .shadow({ radius: 10, offsetY: 3, color: '#14000000' })
+          SymbolGlyph($r('sys.symbol.histogram')).fontSize(22).fontColor([$r('sys.color.icon_primary')])
+            .accessibilityLevel('no')
+        }.width(44).height(44).justifyContent(FlexAlign.Center).borderRadius(22)
         .attributeModifier(new TitleMaterial(this.journal.motionReduced))
+        .id('stats').accessibilityText('观影统计').onClick((): void => this.journal.panel('stats'))
       }
       Blank()
       if (this.showTitle && this.showWordmark) { Wordmark({ small: true }) }
       Blank()
       Row() {
         if (this.journal.library.items.length > 0) {
-          Image($r('app.media.search')).colorFilter(iconColor(this.getUIContext(), ink)).width(44).height(44)
-            .padding(10).objectFit(ImageFit.Contain).id('search').accessibilityText('搜索与筛选')
+          Stack() {
+            SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(22).fontColor([$r('sys.color.icon_primary')])
+              .accessibilityLevel('no')
+          }.width(44).height(44).id('search').accessibilityText('搜索与筛选')
             .onClick((): void => this.journal.panel('search'))
         }
         this.syncAction()
-        Image($r('app.media.more')).colorFilter(iconColor(this.getUIContext(), ink)).width(44).height(44).padding(10).objectFit(ImageFit.Contain)
+        Stack() {
+          Text('⋯').fontSize(24).fontWeight(FontWeight.Bold).maxFontScale(1).maxLines(1).fontColor($r('sys.color.icon_primary'))
+            .accessibilityLevel('no')
+        }.width(44).height(44)
           .id('more').accessibilityText('更多')
           .onClick((): void => {
             // 点击菜单外锚点会先触发 autoCancel 关闭，再派发锚点 onClick：短时间内的本次关闭不重新打开。
             if (!this.moreOpen && Date.now() - this.lastMenuCloseMs < 220) { return }
             this.moreOpen = !this.moreOpen
           })
-          .bindPopup(this.moreOpen, {
-            builder: (): void => this.moreMenu(),
-            placement: Placement.BottomRight,
-            popupColor: Color.Transparent,
-            backgroundBlurStyle: BlurStyle.NONE,
-            enableArrow: false,
-            autoCancel: true,
-            targetSpace: 8,
-            width: 276,
-            radius: 26,
-            shadow: { radius: 20, offsetY: 6, color: '#26000000' },
-            onStateChange: (e: PopupVisibleChange): void => {
-              this.moreOpen = e.isVisible
-              if (e.isVisible) { this.menuPage = 'main' } else { this.lastMenuCloseMs = Date.now() }
-              this.journal.setOverlay('moreMenu', e.isVisible)
-            }
-          })
-      }.backgroundColor(surface).borderRadius(24).border({ color: line, width: 0.8 })
-      .shadow({ radius: 10, offsetY: 3, color: '#14000000' })
-      .attributeModifier(new TitleMaterial(this.journal.motionReduced))
+          .bindPopup(this.moreOpen, this.menuOptions())
+      }.borderRadius(22).attributeModifier(new TitleMaterial(this.journal.motionReduced))
     }.padding({ left: 14, right: 14 }).height(60).width('100%')
   }
 }

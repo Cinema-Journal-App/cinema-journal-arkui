@@ -1,5 +1,5 @@
 import { Journal } from '../model/Journal'
-import { accent, iconColor, ink, line, muted, RoundAction, surface } from './Design'
+import { accent, iconColor, ink, muted, RoundAction, FloatingMaterial, TitleMaterial } from './Design'
 
 @ComponentV2
 export struct ToolHeader {
@@ -11,32 +11,48 @@ export struct ToolHeader {
   @Param menuTag: string = 'venueMenu'
   @Event backStep: () => boolean = (): boolean => false
 
+  @Param inTitleBar: boolean = false
+
+  @Styles
+  actionSurface() {
+    .width(44).height(44).borderRadius(22)
+    .attributeModifier(this.inTitleBar ? new TitleMaterial(this.journal.motionReduced) : new FloatingMaterial())
+  }
+
+  @Builder
+  glyph(symbol: Resource) {
+    SymbolGlyph(symbol).fontSize(21).fontColor([$r('sys.color.icon_primary')]).accessibilityLevel('no')
+  }
+
   build() {
-    Row() {
-      RoundAction({ symbolImage: $r('app.media.action_back'), labelText: '返回', diameter: 44, glyphSize: 22,
-        act: (): void => { if (!this.backStep()) { this.journal.back() } } }).id('toolBack')
-      Text(this.caption).fontSize(17).fontWeight(600).fontColor(ink).textAlign(TextAlign.Center)
-        .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).padding({ left: 10, right: 10 })
-      if (this.reportYear > 0) {
-        Image($r('app.media.action_share')).width(44).height(44).padding(11)
-          .objectFit(ImageFit.Contain).colorFilter(iconColor(this.getUIContext(), ink))
-          .backgroundColor(surface).borderRadius(22).border({ color: line, width: 0.8 })
-          .id('annual').accessibilityText('年度报告').onClick((): void => this.journal.share('', this.reportYear))
-      } else if (this.layoutAction) {
-        Image(this.journal.tickets ? $r('app.media.grid') : $r('app.media.ticket'))
-          .width(44).height(44).padding(11).objectFit(ImageFit.Contain).colorFilter(iconColor(this.getUIContext(), ink))
-          .backgroundColor(surface).borderRadius(22).border({ color: line, width: 0.8 }).id('resultLayout')
-          .accessibilityText(this.journal.tickets ? '切换为海报墙' : '切换为票根卡片')
+    Column() {
+      Row() {
+        Button({ type: ButtonType.Circle }) {
+          this.glyph($r('sys.symbol.chevron_backward'))
+        }.actionSurface().id('toolBack').accessibilityText('返回')
+        .onClick((): void => { if (!this.backStep()) { this.journal.back() } })
+        Text(this.caption).fontSize(17).fontWeight(600).fontColor(ink).textAlign(TextAlign.Center)
+          .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).padding({ left: 10, right: 10 })
+        if (this.reportYear > 0) {
+          Button({ type: ButtonType.Circle }) {
+            this.glyph($r('sys.symbol.share'))
+          }.actionSurface().id('annual').accessibilityText('年度报告')
+          .onClick((): void => this.journal.share('', this.reportYear))
+        } else if (this.layoutAction) {
+          Button({ type: ButtonType.Circle }) {
+            this.glyph(this.journal.tickets ? $r('sys.symbol.square_grid_2x2') : $r('sys.symbol.rectangle_grid_1x2'))
+          }.actionSurface().id('resultLayout').accessibilityText(this.journal.tickets ? '切换为海报墙' : '切换为票根卡片')
           .onClick((): void => this.journal.toggleLayout())
-      } else if (this.menuItems.length > 0) {
-        Image(this.menuTag === 'venueMenu' ? $r('app.media.action_sort') : $r('app.media.more')).width(44).height(44).padding(11)
-          .colorFilter(iconColor(this.getUIContext(), ink)).objectFit(ImageFit.Contain)
-          .backgroundColor(surface).borderRadius(22).border({ color: line, width: 0.8 })
-          .bindMenu(this.menuItems).accessibilityText(this.menuTag === 'venueMenu' ? '排序与搜索' : '更多').id(this.menuTag)
-      } else {
-        Row().width(44)
-      }
-    }.width('100%').padding({ left: 14, right: 14 }).height(60)
+        } else if (this.menuItems.length > 0) {
+          Button({ type: ButtonType.Circle }) {
+            this.glyph(this.menuTag === 'venueMenu' ? $r('sys.symbol.sort') : $r('sys.symbol.ellipsis_circle'))
+          }.actionSurface().bindMenu(this.menuItems)
+          .accessibilityText(this.menuTag === 'venueMenu' ? '排序与搜索' : '更多').id(this.menuTag)
+        } else {
+          Row().width(44)
+        }
+      }.width('100%').padding({ left: 14, right: 14 }).height(60)
+    }.width('100%').padding(this.inTitleBar ? this.journal.insets.topAndSides : 0)
   }
 }
 
@@ -86,15 +102,14 @@ export struct QueryField {
           .fontColor(accent).backgroundColor(Color.Transparent).id('submitQuery').onClick((): void => this.search())
       }
     }.layoutWeight(1).height(46).padding({ left: 14, right: 4 })
-    .borderRadius(24).backgroundColor(surface).border({ width: 0.8, color: line })
-    .shadow({ radius: 7, offsetY: 2, color: '#13000000' })
+    .borderRadius(24).attributeModifier(new FloatingMaterial())
   }
 
   build() {
     Row({ space: 8 }) {
       this.inputBar()
       if (this.collapsible && this.typing) {
-        RoundAction({ symbolImage: $r('sys.media.ohos_ic_public_close'), labelText: '收起键盘',
+        RoundAction({ symbolImage: $r('sys.symbol.xmark'), labelText: '收起键盘',
           diameter: 44, glyphSize: 20,
           act: (): void => this.getUIContext().getFocusController().clearFocus() }).id('endSearch')
       }

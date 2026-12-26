@@ -14,7 +14,7 @@ struct Cover {
   build() {
     Stack({ alignContent: Alignment.TopEnd }) {
       if (this.film.poster?.poster) {
-        CoverImage({ path: this.film.poster?.poster ?? '', backdrop: true }).scale({ x: 1.25, y: 1.25 }).blur(50)
+        CoverImage({ path: this.film.poster?.poster ?? '', backdrop: true }).scale({ x: 1.25, y: 1.25 })
         Row().width('100%').height('100%').linearGradient({ angle: 135, colors: [
           ['#CC000000', 0], ['#87000000', 0.5], ['#66000000', 1]
         ] }).hitTestBehavior(HitTestMode.None)
@@ -158,7 +158,8 @@ export struct Hero {
               .onClick((): void => { this.journal.refresh(true) })
           }
         }.height(28).padding({ left: 9, right: this.journal.library.canShuffle ? 6 : 9 })
-        .backgroundColor('#78000000').borderRadius(16).margin({ bottom: 10 })
+        .backgroundColor('#800D0C0B').backgroundBlurStyle(BlurStyle.Thin, { colorMode: ThemeColorMode.DARK })
+        .borderRadius(16).margin({ bottom: 10 })
       }
     }.width('100%').height((this.wide ? 320 : 214) + 90 * (this.typeScale - 1))
     .borderRadius(this.wide ? 24 : 22).clip(true).shadow({ radius: 18, color: '#40000000', offsetY: 10 })

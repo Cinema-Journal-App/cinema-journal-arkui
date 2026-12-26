@@ -7,15 +7,16 @@ import { CardLayout, ReportArt, ShareImage } from '../model/ShareArt'
 import { artwork, renderPng, savePng, sendPng } from '../model/Share'
 import { ReviewSwitch } from './StatsCharts'
 import { accent, BarAction, Chevron, iconColor, ink, isDark, line, onAccent, paper, surface } from './Design'
-import { RouteMotion, motionFor } from '../model/RouteMotion'
 
 @ComponentV2
 export struct SharePreview {
   @Require @Param journal: Journal
   @Local year: number = 0
+  @Local showYears: boolean = false
   @Local styleIndex: number = 0
   @Local variant: CardLayout = CardLayout.Portrait
   @Local preview?: ShareImage
+  @Local private shown?: ShareImage
   @Local failed: boolean = false
   @Local span: number = 0
   @Local saving: boolean = false
@@ -23,7 +24,6 @@ export struct SharePreview {
   private photos?: ReportArt
   private host: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext
   private scroll: Scroller = new Scroller()
-  @Local private routeM: RouteMotion = new RouteMotion()
 
   aboutToAppear(): void {
     this.year = this.journal.shareYear
@@ -33,6 +33,18 @@ export struct SharePreview {
   }
 
   aboutToDisappear(): void { this.request++ }
+
+  @Computed
+  get ready(): boolean { return !!this.preview && this.preview.path === this.shown?.path }
+
+  // 新图在旧图下方解码。两张图各用自己的宽高比，交接时保留滚动容器。
+  @Computed
+  get layers(): ShareImage[] {
+    const files: ShareImage[] = []
+    if (this.preview && !this.ready) { files.push(this.preview) }
+    if (this.shown) { files.push(this.shown) }
+    return files
+  }
 
   @Monitor('journal.library')
   refresh(): void {
@@ -65,7 +77,7 @@ export struct SharePreview {
   }
 
   private async save(): Promise<void> {
-    if (!this.preview || this.saving) { return }
+    if (!this.ready || !this.preview || this.saving) { return }
     this.saving = true
     try {
       await savePng(this.host, this.preview)
@@ -76,7 +88,7 @@ export struct SharePreview {
   }
 
   private async share(): Promise<void> {
-    if (!this.preview) { return }
+    if (!this.ready || !this.preview) { return }
     try { await sendPng(this.host, this.preview, this.year ? this.year + ' 年度观影报告' : '影见 · 观影票根') }
     catch (error) { this.notifyUser((error as Error).message) }
   }
@@ -84,6 +96,7 @@ export struct SharePreview {
   private years(): MenuElement[] {
     return this.journal.library.sections.map((s: YearBlock): MenuElement => {
       return { value: s.year + ' 年', action: (): void => {
+        this.showYears = false
         if (s.year !== this.year) { this.year = s.year; this.refresh() }
       } }
     })
@@ -97,16 +110,19 @@ export struct SharePreview {
         .position({ right: 14, top: 8 })
     }.width('100%').height(60).constraintSize({ maxWidth: 720 })
     Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
-      ReviewSwitch({ labels: ['深色', '纸质'], choice: this.styleIndex, tag: 'style',
+      ReviewSwitch({ labels: ['深色', '纸质'], choice: this.styleIndex, tag: 'style', reduced: this.journal.motionReduced,
         select: (i: number): void => { if (i !== this.styleIndex) { this.styleIndex = i; this.draw() } } })
       if (this.year) {
-        Row({ space: 5 }) {
-          Text(this.year + ' 年').fontSize(13).lineHeight(16).fontWeight(FontWeight.Medium).fontColor(ink)
-          Chevron({ tint: ink, side: 10 }).rotate({ angle: 90 })
-        }.padding({ left: 14, right: 14, top: 8, bottom: 8 }).backgroundColor(surface).borderRadius(21)
-          .id('pickYear').bindMenu(this.years())
+        Button({ type: ButtonType.Capsule }) {
+          Row({ space: 5 }) {
+            Text(this.year + ' 年').fontSize(13).lineHeight(16).fontWeight(FontWeight.Medium).fontColor(ink)
+            Chevron({ tint: ink, side: 10 }).rotate({ angle: 90 })
+          }.padding({ left: 14, right: 14, top: 8, bottom: 8 })
+        }.padding(0).backgroundColor(surface).accessibilityText('选择年份，' + this.year + ' 年')
+        .id('pickYear').onClick((): void => { this.showYears = true })
+        .bindMenu(this.showYears, this.years(), { onDisappear: (): void => { this.showYears = false } })
       } else {
-        ReviewSwitch({ labels: ['竖版', '横版'], choice: this.variant, tag: 'layout',
+        ReviewSwitch({ labels: ['竖版', '横版'], choice: this.variant, tag: 'layout', reduced: this.journal.motionReduced,
           select: (i: number): void => { if (i !== this.variant) { this.variant = i; this.draw() } } })
       }
     }.width('100%').constraintSize({ maxWidth: 650 }).padding({ left: 16, right: 16, top: 6, bottom: 11 })
@@ -117,7 +133,7 @@ export struct SharePreview {
     Row({ space: 12 }) {
       SaveButton({ icon: SaveIconStyle.LINES, text: SaveDescription.SAVE_TO_GALLERY, buttonType: ButtonType.Normal })
         .fontSize(14).fontColor(ink).iconSize(18).iconColor(ink).backgroundColor(surface)
-        .borderRadius(15).height(50).width('calc(50% - 6vp)').id('saveImage').enabled(!!this.preview && !this.saving)
+        .borderRadius(15).height(50).width('calc(50% - 6vp)').id('saveImage').enabled(this.ready && !this.saving)
         .onClick((event: ClickEvent, result: SaveButtonOnClickResult): void => {
           if (result === SaveButtonOnClickResult.SUCCESS) { this.save() }
           else { this.notifyUser('未获得相册保存授权') }
@@ -128,46 +144,47 @@ export struct SharePreview {
           Text('分享图片').fontSize(15).fontWeight(FontWeight.Bold).fontColor(onAccent)
         }
       }.backgroundColor(accent).height(50).borderRadius(15).layoutWeight(1).id('sendImage')
-      .enabled(!!this.preview).onClick((): void => { this.share() })
+      .enabled(this.ready).onClick((): void => { this.share() })
     }.width('100%').constraintSize({ maxWidth: 640 }).padding({ left: 16, right: 16, top: 12, bottom: this.journal.panelBottom + 12 })
   }
 
   build() {
-    NavDestination() {
-      FormSheet({ journal: this.journal, preview: true }) {
-        Column() {
-          this.header()
-          Divider().color(line)
-          Stack() {
-            if (this.failed) {
-              Button('暂时无法生成，点此重试').backgroundColor(accent).fontColor(onAccent).id('retryArt')
-                .onClick((): void => this.refresh())
-            } else if (this.preview && this.span > 0) {
-              Scroll(this.scroll) {
-                Column() {
-                  Image(fileUri.getUriFromPath(this.preview.path))
-                    .width(Math.min(this.variant === CardLayout.Landscape ? 720 : 460, this.span - 36))
-                    .aspectRatio(1200 / this.preview.height).objectFit(ImageFit.Contain).borderRadius(16).clip(true)
-                    .shadow({ radius: 12, offsetY: 6, color: '#26000000' }).id('rendered').accessibilityText(this.year ? this.year + ' 年度观影报告' : '观影票根')
-                }.width('100%').padding(18)
-              }.align(Alignment.Top).width('100%').height('100%').scrollBar(BarState.Off)
-            } else {
-              LoadingProgress().width(38).height(38).color(accent)
-            }
-          }.width('100%').layoutWeight(1).backgroundColor('#0A77716C')
-          Divider().color(line)
-          this.actions()
-        }.id('preview').width('100%').height('100%').backgroundColor(paper)
-        .onAreaChange((old: Area, area: Area): void => { this.span = Number(area.width) })
-      }
-    }.hideTitleBar(true).mode(this.journal.largeWindow ? NavDestinationMode.DIALOG : NavDestinationMode.STANDARD)
-    .onReady((ctx: NavDestinationContext): void => {
-      this.routeM = motionFor(ctx.navDestinationId ?? '')
-    })
-    .translate({ x: this.routeM.dx, y: this.routeM.dy })
-    .brightness(1 - 0.16 * this.routeM.dim)
-    .shadow(this.routeM.shadow > 0.001
-      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
-      : { radius: 0, color: Color.Transparent })
+    FormSheet({ journal: this.journal, preview: true }) {
+      Column() {
+        this.header()
+        Divider().color(line)
+        Stack() {
+          if (this.failed) {
+            Button('暂时无法生成，点此重试').backgroundColor(accent).fontColor(onAccent).id('retryArt')
+              .onClick((): void => this.refresh())
+          } else if (this.layers.length && this.span > 0) {
+            Scroll(this.scroll) {
+              Stack({ alignContent: Alignment.Top }) {
+                ForEach(this.layers, (file: ShareImage) => {
+                  Image(fileUri.getUriFromPath(file.path))
+                    .width(Math.min(file.variant === CardLayout.Landscape ? 720 : 460, this.span - 36))
+                    .aspectRatio(1200 / file.height).objectFit(ImageFit.Contain).borderRadius(16).clip(true)
+                    .shadow({ radius: 12, offsetY: 6, color: '#26000000' })
+                    .transition(TransitionEffect.asymmetric(TransitionEffect.IDENTITY,
+                      TransitionEffect.OPACITY.animation({ duration: this.journal.motionReduced ? 0 : 160, curve: Curve.EaseOut })))
+                    .id(this.shown?.path === file.path ? (this.ready ? 'rendered' : 'updatingPreview') : '')
+                    .onComplete((e): void => {
+                      if (e?.loadingStatus === 1 && this.preview?.path === file.path) { this.shown = file }
+                    })
+                    .onError((): void => { if (this.preview?.path === file.path) { this.failed = true } })
+                }, (file: ShareImage): string => file.path)
+              }.width('100%').padding(18)
+              .accessibilityGroup(true)
+              .accessibilityText(!this.ready ? '正在更新预览' : this.year ? this.year + ' 年度观影报告' : '观影票根')
+            }.align(Alignment.Top).width('100%').height('100%').scrollBar(BarState.Off)
+          } else {
+            LoadingProgress().width(38).height(38).color(accent)
+          }
+        }.width('100%').layoutWeight(1).backgroundColor('#0A77716C')
+        Divider().color(line)
+        this.actions()
+      }.id('preview').width('100%').height('100%').backgroundColor(paper)
+      .onAreaChange((old: Area, area: Area): void => { this.span = Number(area.width) })
+    }
   }
 }

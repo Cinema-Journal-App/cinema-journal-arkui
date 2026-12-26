@@ -58,6 +58,77 @@ class Review(DataCase):
         self.steps('monthly-10')
         self.assertIn('11 月 · 7 场', self.find('monthly-value')['text'])
 
+    def test_year_tabs_follow_pager(self):
+        def visible_tabs():
+            views = self.dump()
+            bar = next(v for v in views if v['id'] == 'statsYears')
+            left, top, right, bottom = map(int, re.findall(r'-?\d+', bar['bounds']))
+            tabs = [v for v in views if v['id'].startswith('stats-')]
+            self.assertTrue(tabs)
+            widths = []
+            for tab in tabs:
+                x0, y0, x1, y1 = map(int, re.findall(r'-?\d+', tab['bounds']))
+                self.assertTrue(left <= x0 < x1 <= right and top < y0 < y1 < bottom, tab['bounds'])
+                self.assertAlmostEqual(y0 - top, bottom - y1, delta=2)
+                widths.append(x1 - x0)
+            self.assertLessEqual(max(widths) - min(widths), 2)
+            return tabs
+
+        self.reset()
+        self.steps('stats')
+        self.find('metric-0')
+        tabs = visible_tabs()
+        years = ['0'] + sorted({item['date'][:4] for item in json.loads(ui.sample)['records']}, reverse=True)
+        self.assertEqual([v['id'] for v in tabs], ['stats-' + year for year in years[:len(tabs)]])
+        # 滑到当前可见范围以外，选中的年份应跟随正文移入栏内。
+        if len(tabs) < len(years):
+            self.steps(tabs[-1]['id'])
+            self.find('statsBody-' + years[len(tabs) - 1])
+            self.swipe(self.find('statsPager'), 'left')
+            year = years[len(tabs)]
+            self.find(f'statsBody-{year}')
+            self.assertEqual([v['id'] for v in visible_tabs() if v['selected'] == 'true'], [f'stats-{year}'])
+
+    def test_fast_year_selection(self):
+        self.reset()
+        self.steps('stats')
+        self.find('metric-0')
+        tabs = [v for v in self.dump() if v['id'].startswith('stats-')]
+        self.assertGreaterEqual(len(tabs), 2)
+        # 跨过相邻缓存页再回到同一年，核对卡片内容与报告入口。
+        middle = tabs[len(tabs) // 2]
+        taps = [tabs[-1], tabs[1], tabs[-1], middle, tabs[0], middle, tabs[1], tabs[0], tabs[-1]]
+        ui.shell('; '.join('uitest uiInput click %d %d' % ui.center(tab) for tab in taps))
+        year = tabs[-1]['id'].split('-')[1]
+        self.find('statsBody-' + year)
+        selected = [v['id'] for v in self.dump() if v['id'].startswith('stats-') and v['selected'] == 'true']
+        self.assertEqual(selected, ['stats-' + year])
+        records = [r for r in json.loads(ui.sample)['records'] if r['date'].startswith(year + '.')]
+        self.assertEqual(self.find('metric-0')['text'].split()[-1], str(len(records)))
+        cny = sum(r['price'] or 0 for r in records if r['currency'] == 'CNY')
+        self.find('¥' + (str(int(cny)) if cny == int(cny) else f'{cny:.2f}'))
+        self.steps('annual')
+        self.find(year + ' 年度报告')
+
+    def test_annual_year_keyboard(self):
+        self.reset()
+        self.steps('stats', 'annual')
+        self.find('rendered', 12)
+        for _ in range(7):
+            ui.event('keyEvent', 2049)  # Tab
+            focused = [v['id'] for v in self.dump() if v.get('focused') == 'true' and v['id']]
+            self.assertNotIn('toolBack', focused)
+            self.assertNotIn('statsPager', focused)
+            if 'pickYear' in focused:
+                break
+        else:
+            self.fail('键盘焦点未到达年度报告的年份按钮')
+        ui.event('keyEvent', 2054)  # Enter
+        self.find('2024 年', kind='Option')
+        ui.event('keyEvent', 'Back')
+        time.sleep(.5)
+        self.assertEqual('true', self.find('pickYear')['focused'])
+
     def test_year_scope_rewatch_and_calendar(self):
         self.reset()
         self.steps('stats')
@@ -127,18 +198,29 @@ class Review(DataCase):
         self.steps(f'style-{initial}')
         self.assertNotEqual(switched, self.png(630)[1])
         self.steps('shareDone', 'back')
-        time.sleep(.35)
+        self.wait_detail_closed()
         self.steps('stats', 'stats-2026', 'annual')
         self.find('2026 年度报告')
         cur_annual = self.current_style()
         _, before_annual = self.png(3310)
+        # 年报滚到中段后切换样式，应留在同一段内容。
+        report = self.find('rendered')
+        x, y = ui.center(report)
+        top = int(re.findall(r'-?\d+', report['bounds'])[1])
+        ui.event('swipe', x, y, x, y - (y - top) // 2, 900)
+        time.sleep(.7)
+        scrolled = self.find('rendered')['bounds']
+        self.assertLess(int(re.findall(r'-?\d+', scrolled)[1]), top - 10)
         self.steps(f'style-{1 - cur_annual}')
         self.assertNotEqual(before_annual, self.png(3310)[1])
-        self.steps('pickYear', '2024 年')
+        self.assertEqual(self.find('rendered')['bounds'], scrolled)
+        self.steps('pickYear')
+        ui.event('click', *ui.center(self.find('2024 年', kind='Option')))
         self.find('2024 年度报告')
         # 年报切年份后手动选择的主题分段保持不重置，同时新一年报告图正常重绘。
         self.assertEqual(1 - cur_annual, self.current_style())
         self.assertNotEqual(before_annual, self.png()[1])
+        self.assertFalse(any(v['type'] == 'Option' for v in self.dump()))
 
     def test_growing_ticket_and_poster_wall(self):
         data = json.loads(ui.sample)
@@ -197,6 +279,23 @@ class Review(DataCase):
         time.sleep(.55)
         self.find('screening')
         ui.event('keyEvent', 2070)
+        self.find('stats')
+
+    def test_flip_reverse_and_change_film(self):
+        self.reset()
+        self.steps('play-2026', 'pause')
+        x, y = ui.center(self.find('flip'))
+        ui.event('doubleClick', x, y)
+        time.sleep(.5)
+        self.assertFalse(any(v['id'] == 'ticketBack' for v in self.dump()))
+        self.assertEqual('银河漫游', self.find('playTitle')['text'])
+        self.tap('flip')
+        self.find('ticketBack')
+        self.tap('next')
+        self.find('雾港来信')
+        time.sleep(.5)
+        self.assertFalse(any(v['id'] == 'ticketBack' for v in self.dump()))
+        ui.event('keyEvent', 'Back')
         self.find('stats')
 
     def test_from_current_and_reduced_motion(self):

@@ -161,8 +161,7 @@ def has_detail_body(views):
 def ensure_home(page, timeout=16):
     """确保底页回到首页且详情路由（detailStage）已完全移除。
 
-    详情为 DIALOG 模式，退场后段 contentGone() 为真时 details 会先卸载，而 detailStage 仍在；
-    这里以 detailStage 消失为准，并在退出尾段短暂等其自然 pop 后再补系统 Back，避免把 Back 误发到首页。
+    详情使用 DIALOG 模式，底页在转场中始终可见。等 detailStage 消失后再操作底页。
     """
     deadline = time.monotonic() + timeout
     tail_since = None
@@ -232,21 +231,20 @@ def ensure_detail(page, timeout=16):
 
 
 def measure_detail_stages(page, stamp, result, prefix, rounds=3, flicks=4):
-    # 冷启动与滚动样本已写入 result，清空 hilog 缓冲避免后续 detailOpen/detailBack/quickPage 日志被系统日志挤出。
-    ui.shell('hilog', '-r')
     detail_open = result.setdefault(prefix + 'DetailOpen', [])
     detail_back = result.setdefault(prefix + 'DetailBack', [])
     quick_page = result.setdefault(prefix + 'QuickPage', [])
     for index in range(rounds):
         if not ensure_home(page):
             print(f'[measure] {prefix} round {index} ensure_home 未收敛，重新启动测量包恢复干净首页', flush=True)
-            stamp2 = launch()
+            stamp = launch()
             page.find('feed')
             time.sleep(1.0)
         time.sleep(0.3)
-        n_open0 = len([r for r in samples(stamp) if r['stage'] == 'detailOpen'])
-        n_back0 = len([r for r in samples(stamp) if r['stage'] == 'detailBack'])
-        n_qp0 = len([r for r in samples(stamp) if r['stage'] == 'quickPage'])
+        stages = [r['stage'] for r in samples(stamp)]
+        n_open0 = stages.count('detailOpen')
+        n_back0 = stages.count('detailBack')
+        n_qp0 = stages.count('quickPage')
         cands = first_film_candidates(page)
         x, y = cands[index % len(cands)]
         ui.event('click', x, y)
@@ -309,7 +307,7 @@ def measure_detail_stages(page, stamp, result, prefix, rounds=3, flicks=4):
             detail_back.append(got_back)
         all_qp = [r for r in samples(stamp) if r['stage'] == 'quickPage']
         quick_page.extend(all_qp[n_qp0:])
-    return result
+    return stamp
 
 def switch_layout(page, target):
     for _ in range(5):
@@ -340,12 +338,12 @@ def measure(page, count):
             result[layout] = wait(stamp, layout, turn + 1)
         print(count, layout, sum(row['frames'] for row in result[layout]), flush=True)
     # 票根来源详情首帧、快拨与返回（当前处于 tickets 布局）。
-    measure_detail_stages(page, stamp, result, 'ticket', rounds=3)
+    stamp = measure_detail_stages(page, stamp, result, 'ticket', rounds=3)
     # 切回海报墙后测海报来源详情与快速拨片，并恢复 posters 供后续搜索/统计使用。
     ensure_home(page)
     switch_layout(page, 'layout-wall')
     time.sleep(0.8)
-    measure_detail_stages(page, stamp, result, 'poster', rounds=3)
+    stamp = measure_detail_stages(page, stamp, result, 'poster', rounds=3)
     result['detailOpen'] = result.pop('posterDetailOpen') + result.pop('ticketDetailOpen')
     result['detailBack'] = result.pop('posterDetailBack') + result.pop('ticketDetailBack')
     result['quickPage'] = result.pop('posterQuickPage') + result.pop('ticketQuickPage')

@@ -1,5 +1,5 @@
 import { taskpool } from '@kit.ArkTS'
-import { Film, Library, Movie, RecordOptions } from './Library'
+import { Movie, RecordOptions } from './Library'
 import { core } from './Core'
 
 export interface Spend {
@@ -28,6 +28,7 @@ export interface CinemaRank {
   chain: string
   region: string
   count: number
+  latestDate: string
   logo?: string
 }
 
@@ -75,32 +76,27 @@ export interface FilmStatistics {
 }
 
 interface StatsInput { records: Movie[] }
+interface CinemaBrand { chainLogo: string | null }
 
 @Concurrent
 function computeReport(input: string, year: number): FilmStatistics {
   const records = (JSON.parse(input) as StatsInput).records
   const report = JSON.parse(core.computeStats(JSON.stringify(records), year > 0 ? year : null)) as FilmStatistics
   if (report.yoy && !report.yoy.previousCount && !report.yoy.previousCNYSpend) { report.yoy = null }
+  // 影院标识跟随所选年份的最后一次观影日期。
+  report.topCinemas.forEach((rank: CinemaRank): void => {
+    const brand = JSON.parse(core.resolveBrandsAndFormat(rank.name, '', '', rank.latestDate)) as CinemaBrand
+    rank.logo = brand.chainLogo ?? undefined
+  })
   return report
 }
 
-export async function statistics(input: string, library: Library, year: number): Promise<FilmStatistics> {
-  let result: FilmStatistics
+export async function statistics(input: string, year: number): Promise<FilmStatistics> {
   try {
-    result = await taskpool.execute(computeReport, input, year) as FilmStatistics
+    return await taskpool.execute(computeReport, input, year) as FilmStatistics
   } catch {
     throw new Error('无法读取观影统计')
   }
-  // 一次遍历建立首个匹配影院的品牌索引，避免榜单逐项线性扫描片库。
-  const firstLogo = new Map<string, string | undefined>()
-  for (const film of library.items) {
-    const key = film.record.cinema + '\n' + film.record.region.trim()
-    if (!firstLogo.has(key)) { firstLogo.set(key, film.print.chainLogo ?? undefined) }
-  }
-  result.topCinemas.forEach((rank: CinemaRank): void => {
-    rank.logo = firstLogo.get(rank.name + '\n' + rank.region)
-  })
-  return result
 }
 
 export function amount(item: Spend, options: RecordOptions, average: boolean = false): string {

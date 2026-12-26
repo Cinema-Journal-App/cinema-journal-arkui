@@ -15,7 +15,7 @@ import { Editor } from '../components/Editor'
 import { ImportPanel, SettingsPanel, SyncPanel } from '../components/Settings'
 import { KeysPanel, VisionPanel } from '../components/Services'
 import { CreditsPanel, PrivacyPanel } from '../components/Privacy'
-import { accent, ink, muted, onAccent, paper, paperTint } from '../components/Design'
+import { accent, ink, muted, onAccent, paper } from '../components/Design'
 
 @Entry
 @ComponentV2
@@ -109,12 +109,6 @@ struct Index {
     Stack() {
       if (this.journal.loaded) {
         Home({ journal: this.journal, destination: this.destination })
-        if (this.journal.insets.bottom > 0 && this.journal.reel.length === 0) {
-          Row().width('100%').height(this.journal.insets.bottom + 16).position({ bottom: 0 })
-            .linearGradient({ angle: 180, colors: [
-              [paperTint(this.getUIContext(), '00'), 0], [paperTint(this.getUIContext(), 'BC'), 1]
-            ] }).hitTestBehavior(HitTestMode.None)
-        }
       } else if (this.journal.problem) {
         Column({ space: 18 }) {
           Text('暂时无法读取片库').fontSize(21).fontWeight(FontWeight.Bold).fontColor(ink)

@@ -1,4 +1,4 @@
-import { iconColor, ink, line, mono, surface, TitleMaterial } from './Design'
+import { mono, TitleMaterial } from './Design'
 
 @ComponentV2
 export struct DetailActions {
@@ -13,8 +13,7 @@ export struct DetailActions {
   @Builder
   tool(symbolImage: Resource, label: string, tag: string, action: () => void) {
     Button({ type: ButtonType.Circle }) {
-      Image(symbolImage).width(22).height(22).objectFit(ImageFit.Contain)
-        .colorFilter(iconColor(this.getUIContext(), ink))
+      SymbolGlyph(symbolImage).fontSize(21).fontColor([$r('sys.color.icon_primary')]).accessibilityLevel('no')
     }.width(44).height(44).backgroundColor(Color.Transparent)
     .id(tag).accessibilityText(label).onClick(action)
   }
@@ -22,25 +21,24 @@ export struct DetailActions {
   build() {
     Row({ space: 10 }) {
       Row() {
-        this.tool($r('app.media.action_back'), '返回', 'back', this.goBack)
-      }.width(44).height(44).backgroundColor(surface).borderRadius(22).border({ color: line, width: 0.8 })
-      .shadow({ radius: 10, color: '#14000000', offsetY: 3 }).attributeModifier(new TitleMaterial(this.reduced))
+        this.tool($r('sys.symbol.chevron_backward'), '返回', 'back', this.goBack)
+      }.width(44).height(44).borderRadius(22).attributeModifier(new TitleMaterial(this.reduced))
       Row() {
         if (this.total > 0) {
-          Text(this.positionNumber + (this.total > 999 || this.total >= 100 && this.getUIContext().fp2px(1) > this.getUIContext().vp2px(1.1) ? '/' : ' / ') + this.total)
-            .fontFamily(mono).fontColor(Color.White).maxFontScale(1.25)
-            .maxLines(1).maxFontSize(12).minFontSize(8)
-            .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-            .borderRadius(18).backgroundColor('#73000000')
-            .id('pageNumber').accessibilityText('第' + this.positionNumber + '页，共' + this.total + '页')
+          Row() {
+            Text(this.positionNumber + (this.total > 999 || this.total >= 100 && this.getUIContext().fp2px(1) > this.getUIContext().vp2px(1.1) ? '/' : ' / ') + this.total)
+              .fontFamily(mono).fontColor($r('sys.color.font_primary')).maxFontScale(1.25)
+              .maxLines(1).maxFontSize(12).minFontSize(8)
+              .id('pageNumber').accessibilityText('第' + this.positionNumber + '页，共' + this.total + '页')
+          }.padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(18)
+          .attributeModifier(new TitleMaterial(true)).hitTestBehavior(HitTestMode.None)
         }
       }.layoutWeight(1)
       Row() {
-        this.tool($r('app.media.action_screen'), '从当前场次放映', 'playCurrent', this.playFrom)
-        this.tool($r('app.media.action_share'), '分享票根', 'share', this.share)
-        this.tool($r('app.media.action_edit'), '编辑记录', 'edit', this.edit)
-      }.backgroundColor(surface).borderRadius(24).border({ color: line, width: 0.8 })
-      .shadow({ radius: 10, color: '#14000000', offsetY: 3 }).attributeModifier(new TitleMaterial(this.reduced))
+        this.tool($r('sys.symbol.play_square'), '从当前场次放映', 'playCurrent', this.playFrom)
+        this.tool($r('sys.symbol.share'), '分享票根', 'share', this.share)
+        this.tool($r('sys.symbol.pencil_line'), '编辑记录', 'edit', this.edit)
+      }.borderRadius(22).attributeModifier(new TitleMaterial(this.reduced))
     }.height(60).width('100%').padding({ left: 14, right: 14 })
   }
 }

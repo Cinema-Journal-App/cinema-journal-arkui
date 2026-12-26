@@ -106,7 +106,7 @@ export async function renderPng(host: common.UIAbilityContext, content: ReportAr
     }
     const path = dir + '/yingjian-' + (content.stats?.selectedYear ?? content.film?.ticketNumber) + '-' + now + '.png'
     const height = await taskpool.execute(drawPng, JSON.stringify(content), badges, variant, dark, path) as number
-    return { path: path, height: height }
+    return { path: path, height: height, variant: variant }
   } catch {
     throw new Error('图片生成未完成，请检查可用空间')
   }

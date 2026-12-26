@@ -4,13 +4,18 @@ import { Journal } from '../model/Journal'
 import { TileLayout } from '../model/HomeFeed'
 import { logos } from '../model/Logos'
 import { amount, changeLabel, CinemaRank, Comparison, FilmStatistics, period, Rewatch, Spend } from '../model/Statistics'
-import { accent, amber, Chevron, iconColor, ink, line, mono, muted, paper, serif, surface } from './Design'
+import { floatingTitle, accent, amber, Chevron, iconColor, ink, line, mono, muted, paper, serif, surface, PageFocus } from './Design'
 import { Poster } from './Poster'
 import { LibraryTile, UndoBar } from './Home'
 import { minimalRevealScroll } from './TicketMotion'
 import { ToolHeader } from './DiscoveryParts'
 import { FormatChart, TrendChart, ViewingCalendar } from './StatsCharts'
-import { RouteMotion, motionFor } from '../model/RouteMotion'
+
+const statsWidth = 1100
+const statsMargin = 16
+const yearGap = 8
+const yearFont = 13
+const yearLine = 16
 
 @Styles
 function statCard() {
@@ -22,15 +27,23 @@ export struct StatsPage {
   @Require @Param journal: Journal
   @Local active: number = 0
   @Local span: number = 0
+  @Local yearSpan: number = 0
   @Local fontScale: number = 1
   @Local spend: boolean = false
   private tabs: Scroller = new Scroller()
-  private pager: SwiperController = new SwiperController()
-  @Local private routeM: RouteMotion = new RouteMotion()
 
   @Computed
   get years(): number[] {
     return [0].concat(this.journal.library.sections.map((s: YearBlock): number => s.year))
+  }
+
+  @Computed
+  get yearWidth(): number {
+    // 以「全部年份」为最宽标签，横滑停稳后两侧均为完整的年份。
+    const minimum = 4 * yearFont * this.fontScale + 24
+    if (!this.yearSpan) { return minimum }
+    const columns = Math.max(1, Math.floor((this.yearSpan + yearGap) / (minimum + yearGap)))
+    return (this.yearSpan + yearGap) / columns - yearGap
   }
 
   @Monitor('journal.library')
@@ -39,52 +52,61 @@ export struct StatsPage {
   }
 
   private move(i: number): void {
+    if (i === this.active) { return }
     this.active = i
-    this.tabs.scrollToIndex(i, !this.journal.motionReduced, ScrollAlign.CENTER)
+    this.tabs.scrollToIndex(i, false, ScrollAlign.AUTO)
+  }
+
+  @Builder
+  header() {
+    ToolHeader({ inTitleBar: true, journal: this.journal, caption: '观影统计', reportYear: this.years[this.active] || this.years[1] || 0 })
   }
 
   build() {
     NavDestination() {
       Column() {
-        ToolHeader({ journal: this.journal, caption: '观影统计', reportYear: this.years[this.active] || this.years[1] || 0 })
         Divider().color(line)
         if (this.years.length > 1) {
-          List({ scroller: this.tabs, space: 8 }) {
-            Repeat<number>(this.years).each((tab: RepeatItem<number>) => {
-              ListItem() {
-                Text(tab.item ? tab.item + ' 年' : '全部年份').fontColor(this.active === tab.index ? '#211806' : ink)
-                  .fontSize(13).fontWeight(FontWeight.Medium).backgroundColor(this.active === tab.index ? amber : surface)
-                  .lineHeight(16).padding({ left: 13, right: 13, top: 6, bottom: 6 }).borderRadius(24).border({ color: line, width: .7 })
-                  .accessibilitySelected(this.active === tab.index).id('stats-' + tab.item)
-                  .onClick((): void => { this.pager.changeIndex(tab.index!, !this.journal.motionReduced) })
-              }
-            }).key((year: number): string => year.toString())
-          }.width('100%').constraintSize({ maxWidth: 1100 }).height(34 + this.fontScale * 16)
-          .listDirection(Axis.Horizontal).scrollBar(BarState.Off).contentStartOffset(16).contentEndOffset(16)
+          Row() {
+            List({ scroller: this.tabs, space: yearGap }) {
+              Repeat<number>(this.years).each((tab: RepeatItem<number>) => {
+                ListItem() {
+                  Text(tab.item ? tab.item + ' 年' : '全部年份')
+                    .fontColor(this.active === tab.index ? '#211806' : ink)
+                    .fontSize(yearFont).fontWeight(FontWeight.Medium).maxLines(1).textAlign(TextAlign.Center)
+                    .width(this.yearWidth).lineHeight(yearLine).padding({ top: 7, bottom: 7 })
+                    .backgroundColor(this.active === tab.index ? amber : surface)
+                    .borderRadius(24).border({ color: line, width: .7 })
+                    .focusable(true).accessibilitySelected(this.active === tab.index).id('stats-' + tab.item)
+                    .onClick((): void => this.move(tab.index!))
+                }
+              }).key((year: number): string => year.toString())
+            }.width('100%').height(34 + this.fontScale * yearLine).id('statsYears')
+            .listDirection(Axis.Horizontal).alignListItem(ListItemAlign.Center)
+            .scrollSnapAlign(ScrollSnapAlign.START).scrollBar(BarState.Off)
+            .onSizeChange((_old: SizeOptions, size: SizeOptions): void => {
+              this.yearSpan = Number(size.width)
+              this.tabs.scrollToIndex(this.active, false, ScrollAlign.AUTO)
+            })
+          }.width('100%').constraintSize({ maxWidth: statsWidth }).padding({ left: statsMargin, right: statsMargin })
           Divider().color(line)
-          Swiper(this.pager) {
+          Swiper() {
             Repeat<number>(this.years).each((page: RepeatItem<number>) => {
               StatsBody({ journal: this.journal, year: page.item, wide: this.span >= 720 * this.fontScale,
                 fontScale: this.fontScale, spend: this.spend, changeMetric: (spend: boolean): void => { this.spend = spend } })
-            }).key((y: number): string => y.toString()).virtualScroll()
-          }.loop(false).index(this.active).cachedCount(1).indicator(false).duration(this.journal.motionReduced ? 0 : 300)
+            }).key((y: number): string => y.toString()).virtualScroll({ reusable: false })
+          }.loop(false).index(this.active).cachedCount(1).indicator(false).duration(this.journal.motionReduced ? 0 : 200)
           .width('100%').layoutWeight(1).id('statsPager').onChange((index: number): void => this.move(index))
         } else {
           Text('记下第一场电影后，这里会汇总你的场次、花费与偏好').padding(24).fontColor(muted)
         }
-      }.width('100%').height('100%').padding(this.journal.insets.topAndSides).backgroundColor(paper).onAreaChange((old: Area, area: Area): void => {
+      }.width('100%').height('100%').padding(this.journal.insets.belowTitle).backgroundColor(paper).onAreaChange((old: Area, area: Area): void => {
         this.span = Number(area.width)
         this.fontScale = Math.max(1, (this.getUIContext().getHostContext() as common.UIAbilityContext).config.fontSizeScale ?? 1)
       })
-    }.hideTitleBar(true)
-    .onReady((ctx: NavDestinationContext): void => {
-      this.routeM = motionFor(ctx.navDestinationId ?? '')
-    })
-    .translate({ x: this.routeM.dx, y: this.routeM.dy })
-    .brightness(1 - 0.16 * this.routeM.dim)
-    .shadow(this.routeM.shadow > 0.001
-      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
-      : { radius: 0, color: Color.Transparent })
+    }.title({ builder: this.header, height: this.journal.insets.top + 60 }, floatingTitle).hideBackButton(true)
+    .systemTransition(this.journal.pageTransition)
+    .attributeModifier(new PageFocus(this.journal.openForms > 0))
   }
 }
 
@@ -126,7 +148,7 @@ struct StatsBody {
   trend() {
     TrendChart({ points: this.year ? this.stats!.monthlyTrend : this.stats!.yearlyTrend,
       caption: this.year ? this.year + ' 年各月趋势' : '每年观影趋势', spend: this.spend, fontScale: this.fontScale,
-      changeMetric: (s: boolean): void => this.changeMetric(s) })
+      reduced: this.journal.motionReduced, changeMetric: (s: boolean): void => this.changeMetric(s) })
   }
 
   @Builder
@@ -171,29 +193,43 @@ struct StatsBody {
       } else if (!this.stats) {
         LoadingProgress().color(accent).width(38).height(38)
       } else {
-        Scroll(this.scroller) {
-          Column({ space: 13 }) {
+        List({ scroller: this.scroller, space: 13 }) {
+          ListItem() {
             StatsOverview({ journal: this.journal, stats: this.stats, wide: this.wide, fontScale: this.fontScale })
-            if (this.stats.yoy) { CompareYears({ comparison: this.stats.yoy }) }
-            if (this.wide) {
+          }
+          if (this.stats.yoy) {
+            ListItem() { CompareYears({ comparison: this.stats.yoy }) }
+          }
+          if (this.wide) {
+            ListItem() {
               Row({ space: 14 }) {
                 Column() { this.trend() }.layoutWeight(1)
                 Column() { FormatChart({ stats: this.stats, fontScale: this.fontScale }) }.layoutWeight(1)
               }.width('100%').alignItems(VerticalAlign.Top)
+            }
+            ListItem() {
               Row({ space: 14 }) {
                 Column() { this.venues() }.layoutWeight(1)
                 Column({ space: 13 }) { this.extra() }.layoutWeight(1)
               }.width('100%').alignItems(VerticalAlign.Top)
-            } else {
-              this.trend()
-              FormatChart({ stats: this.stats, fontScale: this.fontScale })
-              this.venues()
-              this.extra()
             }
-            if (this.year) { ViewingCalendar({ journal: this.journal, stats: this.stats, year: this.year,
-              reveal: (): void => this.scroller.scrollEdge(Edge.Bottom) }) }
-          }.width('100%').constraintSize({ maxWidth: 1100 }).padding({ left: 16, right: 16, top: 14, bottom: this.journal.insets.bottom + 44 })
-        }.width('100%').height('100%').scrollBar(BarState.Off).id('statsBody-' + this.year).align(Alignment.Top)
+          } else {
+            ListItem() { this.trend() }
+            ListItem() { FormatChart({ stats: this.stats, fontScale: this.fontScale }) }
+            ListItem() { this.venues() }
+            if (!this.year || this.stats.rewatched.length) {
+              ListItem() { Column({ space: 13 }) { this.extra() }.width('100%') }
+            }
+          }
+          if (this.year) {
+            ListItem() {
+              ViewingCalendar({ journal: this.journal, stats: this.stats, year: this.year,
+                reveal: (): void => this.scroller.scrollEdge(Edge.Bottom) })
+            }
+          }
+        }.width('100%').constraintSize({ maxWidth: statsWidth }).height('100%').cachedCount(0)
+        .padding({ left: statsMargin, right: statsMargin }).contentStartOffset(14).contentEndOffset(this.journal.insets.bottom + 44)
+        .scrollBar(BarState.Off).id('statsBody-' + this.year)
       }
     }.width('100%').height('100%')
   }
@@ -368,7 +404,6 @@ export struct VisitsPage {
   @Local span: number = 0
   @Local fontScale: number = 1
   private scroller: Scroller = new Scroller()
-  @Local private routeM: RouteMotion = new RouteMotion()
 
   @Computed
   get items(): Film[] {
@@ -401,11 +436,15 @@ export struct VisitsPage {
     return minimalRevealScroll(this.getUIContext(), this.scroller, 'visits-' + id, 'statsResults')
   }
 
+  @Builder
+  header() {
+    ToolHeader({ inTitleBar: true, journal: this.journal, caption: this.journal.visitGroup, layoutAction: true })
+  }
+
   build() {
     NavDestination() {
       Stack() {
         Column() {
-          ToolHeader({ journal: this.journal, caption: this.journal.visitGroup, layoutAction: true })
           Text(this.items.length + ' 场').fontColor(muted).fontSize(12).padding(16).id('statsResultCount')
           if (this.span > 0) {
             List({ scroller: this.scroller, space: this.grid.gap }) {
@@ -423,19 +462,13 @@ export struct VisitsPage {
           }
         }.width('100%').height('100%').alignItems(HorizontalAlign.Start)
         if (this.journal.undoable) { UndoBar({ journal: this.journal, span: this.span }) }
-      }.width('100%').height('100%').padding(this.journal.insets.topAndSides).backgroundColor(paper)
+      }.width('100%').height('100%').padding(this.journal.insets.belowTitle).backgroundColor(paper)
       .onAreaChange((old: Area, area: Area): void => {
         this.span = Number(area.width)
         this.fontScale = (this.getUIContext().getHostContext() as common.UIAbilityContext).config.fontSizeScale ?? 1
       })
-    }.hideTitleBar(true)
-    .onReady((ctx: NavDestinationContext): void => {
-      this.routeM = motionFor(ctx.navDestinationId ?? '')
-    })
-    .translate({ x: this.routeM.dx, y: this.routeM.dy })
-    .brightness(1 - 0.16 * this.routeM.dim)
-    .shadow(this.routeM.shadow > 0.001
-      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
-      : { radius: 0, color: Color.Transparent })
+    }.title({ builder: this.header, height: this.journal.insets.top + 60 }, floatingTitle).hideBackButton(true)
+    .systemTransition(this.journal.pageTransition)
+    .attributeModifier(new PageFocus(this.journal.openForms > 0))
   }
 }

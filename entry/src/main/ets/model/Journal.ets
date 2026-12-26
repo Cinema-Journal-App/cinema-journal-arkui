@@ -18,7 +18,6 @@ import { AccountStore, allowedEndpoint, BackupOptions, Credentials, DavConfig, e
 import { applyDocument, chooseLocation, ImportPreview, pickDocument, saveDocument } from './Transfer'
 import { applyConfig, DavRequest, editedKeys, needsPush, receive, syncProblem } from './Sync'
 import { accessibility } from '@kit.AccessibilityKit'
-import { RouteMotion } from './RouteMotion'
 
 interface StatsCacheEntry {
   data: string
@@ -63,13 +62,21 @@ export class Journal {
   @Trace navWidthVp: number = 0
   @Trace navHeightVp: number = 0
   readonly insets: WindowInsets = new WindowInsets()
-  readonly homeMotion: RouteMotion = new RouteMotion()
 
   @Computed
   get motionReduced(): boolean { return this.reduced || this.systemReduced }
 
   @Computed
   get largeWindow(): boolean { return this.insets.largeWindow }
+
+  // 由 Navigation 在首帧前设置位移，进场和退场使用同一种系统转场。
+  @Computed
+  get pageTransition(): NavigationSystemTransitionType {
+    return this.motionReduced ? NavigationSystemTransitionType.NONE : NavigationSystemTransitionType.SLIDE_RIGHT
+  }
+
+  // 宽屏嵌套表单共用首层遮罩。
+  @Trace openForms: number = 0
 
   @Computed
   get panelBottom(): number { return this.largeWindow ? 0 : this.insets.bottom }
@@ -117,7 +124,6 @@ export class Journal {
   @Trace originPage: string = ''
   @Trace detailSession: number = 0
   @Trace lifting: string = ''
-  @Trace tearing: string = ''
   @Trace tearProgress: number = 0
   // 各底页按来源页 ID 注册「无动画把场次定位到可视区」方法，避免子页退出时覆盖根页回调。
   private revealers: Map<string, (recordId: string) => boolean> = new Map<string, (recordId: string) => boolean>()
@@ -128,10 +134,6 @@ export class Journal {
 
   unregisterReveal(page: string, fn: (recordId: string) => boolean): void {
     if (this.revealers.get(page) === fn) { this.revealers.delete(page) }
-  }
-
-  hasReveal(page: string): boolean {
-    return this.revealers.has(page)
   }
 
   revealSource(page: string, recordId: string): boolean {
@@ -193,10 +195,8 @@ export class Journal {
       console.warn('无法读取系统减少动态效果状态')
     }
     this.routes.setInterception({
-      didShow: (from: NavDestinationContext | NavBar, to: NavDestinationContext | NavBar,
-        operation: NavigationOperation, isAnimated: boolean): void => {
-        const target = to as NavDestinationContext
-        this.activeRoute = target && target.pathInfo ? String(target.pathInfo.name ?? '') : ''
+      didShow: (_from: NavDestinationContext | NavBar, to: NavDestinationContext | NavBar): void => {
+        this.activeRoute = (to as NavDestinationContext).pathInfo?.name ?? ''
       }
     })
   }
@@ -242,16 +242,17 @@ export class Journal {
   private show(edition: Edition, day: string, seed: number): void {
     const films = new Map<string, Film>()
     edition.library.items.forEach((film: Film): void => { films.set(film.record.id, film) })
+    const removed = this.pages.length > 0 && !films.has(this.selected)
+    const position = removed ? this.detailIndex() : 0
     this.byId = films
     this.byCinema.clear()
     edition.library.cinemas.forEach((c: Cinema): void => { this.byCinema.set(c.name, c) })
     this.options = edition.options
     this.library = edition.library
     if (this.pages.length > 0) {
-      const position = this.pages.findIndex((f: Film): boolean => f.record.id === this.selected)
       this.pages = this.pages.filter((f: Film): boolean => this.byId.has(f.record.id))
         .map((f: Film): Film => this.byId.get(f.record.id)!)
-      if (!this.byId.has(this.selected)) {
+      if (removed) {
         const nearest = Math.max(0, Math.min(position, this.pages.length - 1))
         this.selected = this.pages[nearest]?.record.id ?? ''
       }
@@ -331,7 +332,7 @@ export class Journal {
     if (hit && hit.data === data) { return Promise.resolve(hit.report) }
     const running = this.statsPending.get(year)
     if (running && running.data === data) { return running.promise }
-    const promise = statistics(data, this.library, year).then((report: FilmStatistics): FilmStatistics => {
+    const promise = statistics(data, year).then((report: FilmStatistics): FilmStatistics => {
       if (this.store.data === data) { this.statsCache.set(year, { data: data, report: report }) }
       return report
     }).finally((): void => {
@@ -365,7 +366,9 @@ export class Journal {
     if (this.busy) { return }
     this.reel = year ? this.library.items.filter((f: Film): boolean => f.viewingYear === year) : this.library.items
     if (!this.reel.length) { return }
-    this.reelStart = Math.max(0, this.reel.findIndex((f: Film): boolean => f.record.id === start))
+    const film = start ? this.byId.get(start) : undefined
+    this.reelStart = film && (!year || film.viewingYear === year) ?
+      this.reel.length - (year ? film.yearOrdinal : film.ordinal) : 0
     this.shuffle = shuffle
     this.push('screening')
   }
@@ -467,6 +470,17 @@ export class Journal {
       }
       await this.persist(this.store.data, this.keys, settings)
     })
+  }
+
+  detailIndex(): number {
+    const id = this.selected
+    const pages = this.pages
+    // 片库按总序号倒排。搜索结果和编辑后保留的浏览顺序可能与片库不同。
+    if (!this.scoped) {
+      const index = pages.length - (this.byId.get(id)?.ordinal ?? 0)
+      if (pages[index]?.record.id === id) { return index }
+    }
+    return pages.findIndex((film: Film): boolean => film.record.id === id)
   }
 
   open(film: Film, subset?: Film[], origin: string = 'wall-', originPage: string = ''): void {

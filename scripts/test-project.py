@@ -160,8 +160,8 @@ elif kind == 'benchmark':
     instrument('components/Detail', [
         ('  private finishEntry(): void {', "  private finishEntry(): void {\n    bench.finish('detailOpen')"),
         ('  private requestDismiss(): void {', "  private requestDismiss(): void {\n    bench.start('detailBack')"),
-        ('    this.releaseHidden()\n    this.journal.routes.pop(false)\n  }',
-         "    this.releaseHidden()\n    this.journal.routes.pop(false)\n    bench.ready()\n  }"),
+        ("      this.journal.routes.removeByName('detail')\n    }\n  }",
+         "      this.journal.routes.removeByName('detail')\n    }\n    bench.ready()\n  }"),
         ("  private onPagePanEnd(velocityX: number): void {\n    if (this.gestureLock !== 'swipe') { return }",
          "  private onPagePanEnd(velocityX: number): void {\n    if (this.gestureLock !== 'swipe') { return }\n    bench.start('quickPage')"),
         ('        this.motion.pagePos = this.pageTo\n        this.pageAnimActive = false',

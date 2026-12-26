@@ -2,11 +2,12 @@ import { PathShape, UIContext, LengthMetrics } from '@kit.ArkUI'
 import { Film } from '../model/Library'
 import { accent, ink, line, mono, muted, serif, SmallLabel, surface, themeColor } from './Design'
 import { CompactTags, Poster, PrintBadge } from './Poster'
+import { ticketCorner } from './TicketMotion'
 
 function paperCut(ui: UIContext, width: number, height: number, side: 'body' | 'stub' | 'vertical'): PathShape {
   const w = ui.vp2px(width)
   const h = ui.vp2px(height)
-  const r = ui.vp2px(side === 'vertical' ? 20 : 16)
+  const r = ui.vp2px(side === 'vertical' ? 20 : ticketCorner)
   const d = ui.vp2px(side === 'vertical' ? 11 : 9)
   const y = h - ui.vp2px(100)
   const top = `H${w - r} Q${w} 0 ${w} ${r} `
@@ -86,19 +87,13 @@ export struct TicketCard {
 
   @Require @Param marker: string
   @Require @Param lifted: boolean
-  @Require @Param torn: boolean
-  @Param tear: number = -1
-
-  private tearAmount(): number {
-    const t = this.tear >= 0 ? this.tear : (this.torn ? 1 : 0)
-    return Math.max(0, Math.min(1, t))
-  }
+  @Param tear: number = 0
 
   build() {
     Row() {
       Row() {
         Poster({ film: this.film, posterWidth: this.coverWidth,
-          posterHeight: this.tall, showStatus: true, corner: 0, lift: 0 }).id(this.marker).opacity(this.lifted ? 0 : 1)
+          posterHeight: this.tall, badgeAlpha: 1, corner: 0, lift: 0 }).id(this.marker).opacity(this.lifted ? 0 : 1)
         Column() {
           Row() {
             if (this.showAdmit) {
@@ -132,8 +127,6 @@ export struct TicketCard {
         .padding({ left: 12, right: 12, top: 14, bottom: 14 })
       }.width(this.tileWidth - this.tabWidth).height('100%').backgroundColor(surface)
       .clipShape(paperCut(this.getUIContext(), this.tileWidth - this.tabWidth, this.tall, 'body'))
-      .rotate({ angle: this.tearAmount() * -3.5, centerX: '100%', centerY: 0 })
-      .translate({ x: this.tearAmount() * -18, y: this.tearAmount() * 8 })
       Stack({ alignContent: Alignment.Start }) {
         Perforation({ upright: true }).width(1).height('100%')
         Column() {
@@ -145,9 +138,11 @@ export struct TicketCard {
         }.width(this.tabWidth).height('100%').padding({ top: 16, bottom: 16 })
       }.width(this.tabWidth).height('100%').backgroundColor(surface)
       .clipShape(paperCut(this.getUIContext(), this.tabWidth, this.tall, 'stub'))
-      .rotate({ angle: this.tearAmount() * 21, centerX: 0, centerY: '100%' })
-      .translate({ x: this.tearAmount() * 90, y: this.tearAmount() * 46 })
-    }.width(this.tileWidth).height(this.tall).shadow({ radius: 9, offsetY: 4, color: '#24000000' })
+      .rotate({ angle: this.tear * 21, centerX: 0, centerY: '100%' })
+      .translate({ x: this.tear * 60, y: this.tear * 32 })
+      .opacity(1 - this.tear)
+    }.width(this.tileWidth).height(this.tall).borderRadius(ticketCorner)
+    .shadow({ radius: 9, offsetY: 4, color: '#' + Math.round(0x24 * (1 - this.tear)).toString(16).padStart(2, '0') + '000000' })
   }
 }
 

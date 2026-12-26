@@ -13,16 +13,31 @@ export struct ReviewSwitch {
   @Require @Param labels: string[]
   @Require @Param tag: string
   @Require @Param choice: number
+  @Require @Param reduced: boolean
   @Event select: (idx: number) => void = () => {}
+  @Local private segments: Area[] = []
 
   build() {
-    Row() {
-      Repeat<string>(this.labels).each((i: RepeatItem<string>) => {
-        Text(i.item).fontSize(12.5).lineHeight(16).fontColor(ink).fontWeight(i.index === this.choice ? FontWeight.Bold : FontWeight.Medium)
-          .backgroundColor(i.index === this.choice ? surface : Color.Transparent).borderRadius(21)
-          .padding({ left: 13, right: 13, top: 5, bottom: 5 }).accessibilitySelected(i.index === this.choice)
-          .id(this.tag + '-' + i.index).onClick((): void => this.select(i.index!))
-      }).key((label: string): string => label)
+    Stack({ alignContent: Alignment.Start }) {
+      if (this.segments[this.choice]) {
+        Row().height(this.segments[this.choice].height).borderRadius(21).backgroundColor(surface)
+          .shadow({ radius: 4, offsetY: 1, color: '#1A000000' })
+          .width(this.segments[this.choice].width).translate({ x: Number(this.segments[this.choice].position.x) })
+          .animation({ duration: this.reduced ? 0 : 190, curve: Curve.EaseOut })
+          .hitTestBehavior(HitTestMode.None)
+      }
+      Row() {
+        Repeat<string>(this.labels).each((i: RepeatItem<string>) => {
+          Text(i.item).fontSize(12.5).lineHeight(16).fontColor(ink).fontWeight(i.index === this.choice ? FontWeight.Bold : FontWeight.Medium)
+            .padding({ left: 13, right: 13, top: 5, bottom: 5 }).accessibilitySelected(i.index === this.choice)
+            .onAreaChange((old: Area, area: Area): void => {
+              if (old.width !== area.width || old.height !== area.height || old.position.x !== area.position.x) {
+                this.segments[i.index!] = area
+              }
+            })
+            .id(this.tag + '-' + i.index).onClick((): void => this.select(i.index!))
+        }).key((label: string): string => label)
+      }
     }.backgroundColor(line).padding(3).borderRadius(24)
   }
 }
@@ -35,6 +50,7 @@ export struct TrendChart {
   @Require @Param caption: string
   @Param distribution: boolean = false
   @Param spend: boolean = false
+  @Param reduced: boolean = false
   @Param fontScale: number = 1
   @Event changeMetric: (s: boolean) => void = () => {}
   @Local selected: number = -1
@@ -157,7 +173,7 @@ export struct TrendChart {
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
         Text(this.caption).fontWeight(FontWeight.Bold).fontSize(15).fontColor(ink)
         if (!this.distribution) {
-          ReviewSwitch({ tag: 'metricMode', labels: ['场次', '花费'], choice: this.spend ? 1 : 0,
+          ReviewSwitch({ tag: 'metricMode', labels: ['场次', '花费'], choice: this.spend ? 1 : 0, reduced: this.reduced,
             select: (i: number): void => this.changeMetric(i === 1) })
         }
       }.width('100%')

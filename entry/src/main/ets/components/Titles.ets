@@ -1,10 +1,9 @@
 import { Journal } from '../model/Journal'
 import { Film } from '../model/Library'
 import { TitleDesk, TitleChange, TitleSummary, TitleFix, TitleReview } from '../model/Discovery'
-import { accent, EmptyState, iconColor, ink, line, muted, onAccent, paper, surface } from './Design'
+import { floatingTitle, accent, EmptyState, iconColor, ink, line, muted, onAccent, paper, surface, PageFocus } from './Design'
 import { QueryField, ToolHeader } from './DiscoveryParts'
 import { Poster } from './Poster'
-import { RouteMotion, motionFor } from '../model/RouteMotion'
 
 @Styles
 function titleCard() {
@@ -110,7 +109,6 @@ export struct Titles {
   @Local report?: TitleDesk
   private request: number = 0
   private timer: number = -1
-  @Local private routeM: RouteMotion = new RouteMotion()
 
   @Computed
   get ignored(): Set<string> {
@@ -217,10 +215,14 @@ export struct Titles {
     }
   }
 
+  @Builder
+  header() {
+    ToolHeader({ inTitleBar: true, journal: this.journal, caption: '片名纠错' })
+  }
+
   build() {
     NavDestination() {
       Column() {
-        ToolHeader({ journal: this.journal, caption: '片名纠错' })
         QueryField({ keyName: 'titleQuery', currentText: this.term, prompt: '搜索片名，手动改名',
           update: (text: string): void => { this.term = text; this.report = undefined; this.load() } })
           .constraintSize({ maxWidth: 760 })
@@ -236,16 +238,10 @@ export struct Titles {
         }.layoutWeight(1).width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 17, right: 17 })
         .contentStartOffset(17).contentEndOffset(this.journal.insets.bottom + 60).id('titleList').scrollBar(BarState.Off)
         .onScrollStart((): void => this.getUIContext().getFocusController().clearFocus())
-      }.width('100%').height('100%').padding(this.journal.insets.topAndSides).backgroundColor(paper)
-    }.hideTitleBar(true).onBackPressed((): boolean => false)
-    .onReady((ctx: NavDestinationContext): void => {
-      this.routeM = motionFor(ctx.navDestinationId ?? '')
-    })
-    .translate({ x: this.routeM.dx, y: this.routeM.dy })
-    .brightness(1 - 0.16 * this.routeM.dim)
-    .shadow(this.routeM.shadow > 0.001
-      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
-      : { radius: 0, color: Color.Transparent })
+      }.width('100%').height('100%').padding(this.journal.insets.belowTitle).backgroundColor(paper)
+    }.title({ builder: this.header, height: this.journal.insets.top + 60 }, floatingTitle).hideBackButton(true).onBackPressed((): boolean => false)
+    .systemTransition(this.journal.pageTransition)
+    .attributeModifier(new PageFocus(this.journal.openForms > 0))
   }
 }
 
@@ -255,7 +251,6 @@ export struct TitleRename {
   @Local target: string = ''
   @Local change?: TitleChange
   private generation: number = 0
-  @Local private routeM: RouteMotion = new RouteMotion()
 
   aboutToAppear(): void { this.preview(this.journal.titleTarget) }
 
@@ -281,10 +276,14 @@ export struct TitleRename {
     }).catch((e: Error): void => { this.journal.problem = e.message })
   }
 
+  @Builder
+  header() {
+    ToolHeader({ inTitleBar: true, journal: this.journal, caption: this.journal.titleNames.length > 1 ? '统一片名' : '改片名' })
+  }
+
   build() {
     NavDestination() {
       Column() {
-        ToolHeader({ journal: this.journal, caption: this.journal.titleNames.length > 1 ? '统一片名' : '改片名' })
         Scroll() {
           Column({ space: 14 }) {
             Text('《' + this.journal.titleNames.join('》、《') + '》').fontSize(15).fontColor(muted)
@@ -311,15 +310,9 @@ export struct TitleRename {
               })
           }.width('100%').constraintSize({ maxWidth: 650 }).padding({ top: 22, bottom: this.journal.insets.bottom + 54 })
         }.width('100%').layoutWeight(1).align(Alignment.Top)
-      }.backgroundColor(paper).width('100%').height('100%').padding(this.journal.insets.topAndSides)
-    }.hideTitleBar(true).onBackPressed((): boolean => false)
-    .onReady((ctx: NavDestinationContext): void => {
-      this.routeM = motionFor(ctx.navDestinationId ?? '')
-    })
-    .translate({ x: this.routeM.dx, y: this.routeM.dy })
-    .brightness(1 - 0.16 * this.routeM.dim)
-    .shadow(this.routeM.shadow > 0.001
-      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
-      : { radius: 0, color: Color.Transparent })
+      }.backgroundColor(paper).width('100%').height('100%').padding(this.journal.insets.belowTitle)
+    }.title({ builder: this.header, height: this.journal.insets.top + 60 }, floatingTitle).hideBackButton(true).onBackPressed((): boolean => false)
+    .systemTransition(this.journal.pageTransition)
+    .attributeModifier(new PageFocus(this.journal.openForms > 0))
   }
 }

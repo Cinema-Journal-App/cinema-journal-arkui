@@ -2,10 +2,11 @@ import { common } from '@kit.AbilityKit'
 import { window } from '@kit.ArkUI'
 
 export async function styleBars(win: window.Window, dark: boolean): Promise<void> {
+  const foreground = dark ? '#FFFFFFFF' : '#FF000000'
   try {
     await win.setWindowSystemBarProperties({
       statusBarColor: '#00000000', navigationBarColor: '#00000000',
-      isStatusBarLightIcon: dark, isNavigationBarLightIcon: dark
+      statusBarContentColor: foreground, navigationBarContentColor: foreground
     })
   } catch {
     console.warn('使用系统栏默认配色')
@@ -27,6 +28,9 @@ export class WindowInsets {
 
   @Computed
   get topAndSides(): Padding { return { top: this.top, left: this.left, right: this.right } }
+
+  @Computed
+  get belowTitle(): Padding { return { top: this.top + 60, left: this.left, right: this.right } }
 
   // 键盘只改变页面可用高度。居中表单的显示方式跟随窗口本身。
   private resized = (size: window.Size): void => {

@@ -5,7 +5,6 @@ import { photoSummary } from '../model/TicketPhotos'
 import { summary } from '../model/Transfer'
 import { accent, ink, muted, paper, surface } from './Design'
 import { FormSheet, PanelBar, PanelChoice, PanelHeading, PanelHint, SettingField, SettingLine, SettingRow, SyncFeedback } from './PanelParts'
-import { RouteMotion, motionFor } from '../model/RouteMotion'
 
 @Styles
 function panelCard() {
@@ -28,7 +27,6 @@ export struct SettingsPanel {
 
   private versionName: string = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).versionName
   private versionCode: number = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).versionCode
-  @Local private routeM: RouteMotion = new RouteMotion()
 
   @Computed
   get services(): string {
@@ -92,62 +90,50 @@ export struct SettingsPanel {
   }
 
   build() {
-    NavDestination() {
-      FormSheet({ journal: this.journal }) {
-        Column() {
-          PanelBar({ titleText: '设置', journal: this.journal, rightText: '完成', canReturn: false, done: (): void => this.journal.back() })
-          Scroll() {
+    FormSheet({ journal: this.journal }) {
+      Column() {
+        PanelBar({ titleText: '设置', journal: this.journal, rightText: '完成', canReturn: false, done: (): void => this.journal.back() })
+        Scroll() {
+          Column() {
+            this.syncSection()
+            this.dataSection()
+            PanelHeading({ caption: '识别电影票' })
+            SettingRow({ caption: '识别方式', detailText: this.readerName, rowId: 'vision', arrow: true,
+              selectRow: (): void => this.journal.panel('vision') }).backgroundColor(surface).borderRadius(24)
+            PanelHint({ caption: '新增记录时可从取票截图或纸质票自动填写，支持本机识别和云端视觉模型。' })
+            PanelHeading({ caption: '海报与评分' })
+            SettingRow({ caption: '影片服务 Key', rowId: 'movieKeys', detailText: this.services, arrow: true,
+              selectRow: (): void => this.journal.panel('keys') }).backgroundColor(surface).borderRadius(24)
+            PanelHeading({ caption: '外观' })
             Column() {
-              this.syncSection()
-              this.dataSection()
-              PanelHeading({ caption: '识别电影票' })
-              SettingRow({ caption: '识别方式', detailText: this.readerName, rowId: 'vision', arrow: true,
-                selectRow: (): void => this.journal.panel('vision') }).backgroundColor(surface).borderRadius(24)
-              PanelHint({ caption: '新增记录时可从取票截图或纸质票自动填写，支持本机识别和云端视觉模型。' })
-              PanelHeading({ caption: '海报与评分' })
-              SettingRow({ caption: '影片服务 Key', rowId: 'movieKeys', detailText: this.services, arrow: true,
-                selectRow: (): void => this.journal.panel('keys') }).backgroundColor(surface).borderRadius(24)
-              PanelHeading({ caption: '外观' })
-              Column() {
-                PanelChoice({ labels: themeNames, chosen: this.journal.appearance, idPrefix: 'theme',
-                  selectOption: (name: string): void => this.journal.changeTheme(name) })
-              }.panelCard().padding(8)
-              PanelHeading({ caption: '关于' })
-              Column() {
-                SettingRow({ caption: '观影记录', rowId: 'recordCount', detailText: this.journal.library.items.length + ' 场' })
-                SettingLine()
-                SettingRow({ caption: '影见 · HarmonyOS', rowId: 'version', detailText: this.versionName })
-                SettingLine()
-                SettingRow({ caption: '构建号', rowId: 'buildNumber', detailText: String(this.versionCode) })
-                SettingLine()
-                SettingRow({ caption: '隐私政策', rowId: 'privacyPolicy', arrow: true,
-                  selectRow: (): void => this.journal.panel('privacy') })
-                SettingLine()
-                SettingRow({ caption: '素材与第三方说明', rowId: 'credits', arrow: true,
-                  selectRow: (): void => this.journal.panel('credits') })
-              }.panelCard()
-            }.alignItems(HorizontalAlign.Start).constraintSize({ maxWidth: 720 }).width('100%')
-            .padding({ left: 16, right: 16, bottom: this.journal.panelBottom + 48 })
-          }.width('100%').layoutWeight(1).enabled(!this.journal.busy).id('settingsScroll')
-        }.backgroundColor(paper).width('100%').height('100%')
-      }
-    }.hideTitleBar(true).mode(this.journal.largeWindow ? NavDestinationMode.DIALOG : NavDestinationMode.STANDARD)
-    .onBackPressed((): boolean => false)
-    .onReady((ctx: NavDestinationContext): void => {
-      this.routeM = motionFor(ctx.navDestinationId ?? '')
-    })
-    .translate({ x: this.routeM.dx, y: this.routeM.dy })
-    .brightness(1 - 0.16 * this.routeM.dim)
-    .shadow(this.routeM.shadow > 0.001
-      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
-      : { radius: 0, color: Color.Transparent })
+              PanelChoice({ labels: themeNames, chosen: this.journal.appearance, idPrefix: 'theme',
+                selectOption: (name: string): void => this.journal.changeTheme(name) })
+            }.panelCard().padding(8)
+            PanelHeading({ caption: '关于' })
+            Column() {
+              SettingRow({ caption: '观影记录', rowId: 'recordCount', detailText: this.journal.library.items.length + ' 场' })
+              SettingLine()
+              SettingRow({ caption: '影见 · HarmonyOS', rowId: 'version', detailText: this.versionName })
+              SettingLine()
+              SettingRow({ caption: '构建号', rowId: 'buildNumber', detailText: String(this.versionCode) })
+              SettingLine()
+              SettingRow({ caption: '隐私政策', rowId: 'privacyPolicy', arrow: true,
+                selectRow: (): void => this.journal.panel('privacy') })
+              SettingLine()
+              SettingRow({ caption: '素材与第三方说明', rowId: 'credits', arrow: true,
+                selectRow: (): void => this.journal.panel('credits') })
+            }.panelCard()
+          }.alignItems(HorizontalAlign.Start).constraintSize({ maxWidth: 720 }).width('100%')
+          .padding({ left: 16, right: 16, bottom: this.journal.panelBottom + 48 })
+        }.width('100%').layoutWeight(1).enabled(!this.journal.busy).id('settingsScroll')
+      }.backgroundColor(paper).width('100%').height('100%')
+    }
   }
 }
 
 @ComponentV2
 export struct ImportPanel {
   @Require @Param journal: Journal
-  @Local private routeM: RouteMotion = new RouteMotion()
 
   private replace(): void {
     this.getUIContext().showAlertDialog({
@@ -159,41 +145,29 @@ export struct ImportPanel {
   }
 
   build() {
-    NavDestination() {
-      FormSheet({ journal: this.journal }) {
-        Column() {
-          PanelBar({ titleText: '导入预览', journal: this.journal, rightText: '取消', canReturn: false, done: (): void => this.journal.back() })
-          Scroll() {
-            Column() {
-              if (this.journal.preview) {
-                PanelHeading({ caption: this.journal.preview.typeName })
-                Text(summary(this.journal.preview, this.journal.keys.sync?.syncAPIKeys === true))
-                  .fontSize(16).fontColor(ink).lineHeight(25).padding(17).panelCard().id('importSummary')
-                PanelHeading({ caption: '导入方式' })
-                Column() {
-                  SettingRow({ caption: '合并导入', rowId: 'merge', glyph: $r('app.media.action_inbox'),
-                    selectRow: (): void => { this.journal.importRecords(false) } })
-                  SettingLine()
-                  SettingRow({ caption: '替换全部记录…', rowId: 'replace', danger: true, selectRow: (): void => this.replace() })
-                }.panelCard()
-                PanelHint({ caption: '合并会保留本机记录，按片名、日期、影院、座位去重。' })
-              }
-            }.alignItems(HorizontalAlign.Start).constraintSize({ maxWidth: 720 }).width('100%')
-            .padding({ left: 16, right: 16, bottom: this.journal.panelBottom + 48 })
-          }.width('100%').layoutWeight(1).align(Alignment.Top).enabled(!this.journal.busy)
-        }.backgroundColor(paper).width('100%').height('100%')
-      }
-    }.hideTitleBar(true).mode(this.journal.largeWindow ? NavDestinationMode.DIALOG : NavDestinationMode.STANDARD)
-    .onBackPressed((): boolean => false)
-    .onWillDisappear((): void => { this.journal.preview = undefined })
-    .onReady((ctx: NavDestinationContext): void => {
-      this.routeM = motionFor(ctx.navDestinationId ?? '')
-    })
-    .translate({ x: this.routeM.dx, y: this.routeM.dy })
-    .brightness(1 - 0.16 * this.routeM.dim)
-    .shadow(this.routeM.shadow > 0.001
-      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
-      : { radius: 0, color: Color.Transparent })
+    FormSheet({ journal: this.journal, leaving: (): void => { this.journal.preview = undefined } }) {
+      Column() {
+        PanelBar({ titleText: '导入预览', journal: this.journal, rightText: '取消', canReturn: false, done: (): void => this.journal.back() })
+        Scroll() {
+          Column() {
+            if (this.journal.preview) {
+              PanelHeading({ caption: this.journal.preview.typeName })
+              Text(summary(this.journal.preview, this.journal.keys.sync?.syncAPIKeys === true))
+                .fontSize(16).fontColor(ink).lineHeight(25).padding(17).panelCard().id('importSummary')
+              PanelHeading({ caption: '导入方式' })
+              Column() {
+                SettingRow({ caption: '合并导入', rowId: 'merge', glyph: $r('app.media.action_inbox'),
+                  selectRow: (): void => { this.journal.importRecords(false) } })
+                SettingLine()
+                SettingRow({ caption: '替换全部记录…', rowId: 'replace', danger: true, selectRow: (): void => this.replace() })
+              }.panelCard()
+              PanelHint({ caption: '合并会保留本机记录，按片名、日期、影院、座位去重。' })
+            }
+          }.alignItems(HorizontalAlign.Start).constraintSize({ maxWidth: 720 }).width('100%')
+          .padding({ left: 16, right: 16, bottom: this.journal.panelBottom + 48 })
+        }.width('100%').layoutWeight(1).align(Alignment.Top).enabled(!this.journal.busy)
+      }.backgroundColor(paper).width('100%').height('100%')
+    }
   }
 }
 
@@ -222,7 +196,6 @@ export struct SyncPanel {
   @Local phrase: string = ''
   @Local auto: boolean = false
   @Local includeKeys: boolean = false
-  @Local private routeM: RouteMotion = new RouteMotion()
 
   aboutToAppear(): void {
     const config = this.journal.keys.sync
@@ -250,54 +223,43 @@ export struct SyncPanel {
   }
 
   build() {
-    NavDestination() {
-      FormSheet({ journal: this.journal }) {
-        Column() {
-          PanelBar({ titleText: 'WebDAV 同步', journal: this.journal, allowSave: this.ready, done: (): void => this.save(false) })
-          SyncFeedback({ journal: this.journal }).constraintSize({ maxWidth: 720 }).padding({ left: 16, right: 16 })
-          Scroll() {
+    FormSheet({ journal: this.journal }) {
+      Column() {
+        PanelBar({ titleText: 'WebDAV 同步', journal: this.journal, allowSave: this.ready, done: (): void => this.save(false) })
+        SyncFeedback({ journal: this.journal }).constraintSize({ maxWidth: 720 }).padding({ left: 16, right: 16 })
+        Scroll() {
+          Column() {
+            PanelHeading({ caption: 'WebDAV 服务器' })
             Column() {
-              PanelHeading({ caption: 'WebDAV 服务器' })
-              Column() {
-                SettingField({ caption: 'WebDAV 地址', keyName: 'davUrl', currentText: this.address, isAddress: true,
-                  update: (s: string): void => { this.address = s } })
-                SettingLine()
-                SettingField({ caption: '用户名', keyName: 'davUser', currentText: this.accountName,
-                  update: (s: string): void => { this.accountName = s } })
-                SettingLine()
-                SettingField({ caption: '应用密码', keyName: 'davPassword', currentText: this.appPassword, secret: true,
-                  update: (s: string): void => { this.appPassword = s } })
-              }.panelCard()
-              PanelHint({ caption: '使用 HTTPS 目录地址。坚果云等请在网页端生成应用密码。切换账号会保留本机片库。' })
-              PanelHeading({ caption: '端到端加密' })
-              SettingField({ caption: '同步口令', keyName: 'davPhrase', currentText: this.phrase, secret: true,
-                update: (s: string): void => { this.phrase = s } }).backgroundColor(surface).borderRadius(24)
-              PanelHint({ caption: '所有设备使用同一口令。口令只在本地加解密，遗失后无法恢复网盘数据。' })
-              Column() {
-                DavSwitch({ caption: '自动同步', switchId: 'autoSync', active: this.auto,
-                  change: (on: boolean): void => { this.auto = on } })
-                SettingLine()
-                DavSwitch({ caption: '同步 TMDB / OMDb Key', switchId: 'syncKeys', active: this.includeKeys,
-                  change: (on: boolean): void => { this.includeKeys = on } })
-              }.panelCard().margin({ top: 18 })
-              PanelHint({ caption: '自动同步会在打开应用、回到前台或修改记录后运行。开启 Key 同步后，修改和清空会同步到其他设备。关闭后保留网盘已有的 Key。' })
-              SettingRow({ caption: this.journal.syncing ? '正在同步…' : '立即同步', rowId: 'syncNow',
-                glyph: $r('app.media.refresh'), canTap: this.ready && !this.journal.syncing,
-                selectRow: (): void => this.save(true) }).backgroundColor(surface).borderRadius(24).margin({ top: 18 })
-            }.alignItems(HorizontalAlign.Start).constraintSize({ maxWidth: 720 }).width('100%')
-            .padding({ left: 16, right: 16, bottom: this.journal.panelBottom + 48 })
-          }.width('100%').layoutWeight(1).align(Alignment.Top).enabled(!this.journal.busy).id('panelScroll')
-        }.backgroundColor(paper).width('100%').height('100%')
-      }
-    }.hideTitleBar(true).mode(this.journal.largeWindow ? NavDestinationMode.DIALOG : NavDestinationMode.STANDARD)
-    .onBackPressed((): boolean => false)
-    .onReady((ctx: NavDestinationContext): void => {
-      this.routeM = motionFor(ctx.navDestinationId ?? '')
-    })
-    .translate({ x: this.routeM.dx, y: this.routeM.dy })
-    .brightness(1 - 0.16 * this.routeM.dim)
-    .shadow(this.routeM.shadow > 0.001
-      ? { radius: 26 * this.routeM.shadow, offsetX: -10 * this.routeM.shadow, color: '#47000000' }
-      : { radius: 0, color: Color.Transparent })
+              SettingField({ caption: 'WebDAV 地址', keyName: 'davUrl', currentText: this.address, isAddress: true,
+                update: (s: string): void => { this.address = s } })
+              SettingLine()
+              SettingField({ caption: '用户名', keyName: 'davUser', currentText: this.accountName,
+                update: (s: string): void => { this.accountName = s } })
+              SettingLine()
+              SettingField({ caption: '应用密码', keyName: 'davPassword', currentText: this.appPassword, secret: true,
+                update: (s: string): void => { this.appPassword = s } })
+            }.panelCard()
+            PanelHint({ caption: '使用 HTTPS 目录地址。坚果云等请在网页端生成应用密码。切换账号会保留本机片库。' })
+            PanelHeading({ caption: '端到端加密' })
+            SettingField({ caption: '同步口令', keyName: 'davPhrase', currentText: this.phrase, secret: true,
+              update: (s: string): void => { this.phrase = s } }).backgroundColor(surface).borderRadius(24)
+            PanelHint({ caption: '所有设备使用同一口令。口令只在本地加解密，遗失后无法恢复网盘数据。' })
+            Column() {
+              DavSwitch({ caption: '自动同步', switchId: 'autoSync', active: this.auto,
+                change: (on: boolean): void => { this.auto = on } })
+              SettingLine()
+              DavSwitch({ caption: '同步 TMDB / OMDb Key', switchId: 'syncKeys', active: this.includeKeys,
+                change: (on: boolean): void => { this.includeKeys = on } })
+            }.panelCard().margin({ top: 18 })
+            PanelHint({ caption: '自动同步会在打开应用、回到前台或修改记录后运行。开启 Key 同步后，修改和清空会同步到其他设备。关闭后保留网盘已有的 Key。' })
+            SettingRow({ caption: this.journal.syncing ? '正在同步…' : '立即同步', rowId: 'syncNow',
+              glyph: $r('app.media.refresh'), canTap: this.ready && !this.journal.syncing,
+              selectRow: (): void => this.save(true) }).backgroundColor(surface).borderRadius(24).margin({ top: 18 })
+          }.alignItems(HorizontalAlign.Start).constraintSize({ maxWidth: 720 }).width('100%')
+          .padding({ left: 16, right: 16, bottom: this.journal.panelBottom + 48 })
+        }.width('100%').layoutWeight(1).align(Alignment.Top).enabled(!this.journal.busy).id('panelScroll')
+      }.backgroundColor(paper).width('100%').height('100%')
+    }
   }
 }

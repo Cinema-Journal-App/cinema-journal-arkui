@@ -4,20 +4,20 @@ import { common } from '@kit.AbilityKit'
 import { Film } from '../model/Library'
 import { Journal } from '../model/Journal'
 import { FilmSection } from './FilmSection'
-import { CoverImage, Poster } from './Poster'
+import { backdropIndices, CoverImage, Poster } from './Poster'
 import { ArchivedTicket } from './TicketImage'
 import { TicketStub } from './Ticket'
-import { confirmDelete, floatingTitle, iconColor, ink, muted, paper, paperTint, themeColor } from './Design'
+import { confirmDelete, floatingTitle, iconColor, ink, muted, paper, paperTint, themeColor, PageFocus } from './Design'
 import { DetailActions } from './DetailActions'
 import {
-  clamp, clickLanding, clickPaperEnd, detailCornerStart, detailEntryMillis, detailEntryPaperFrame, detailExitMillis,
+  clamp, detailEntryMillis, detailEntryPaperFrame, detailExitMillis,
   detailGestureMillis, detailPullFrame, detailPullResistance, detailPullThreshold, detailReturnDuration, detailShadow,
-  DetailFrame, easeInOutCurve, entryTextEnd, entryTextStart, gestureTextEnd,
-  identityFrame, landingCurve, lerp, lerpRect, pullCommitVelocity, pullRange, pullSlop, RectVp, resolveSourceTarget,
-  roundedRectShape, segment, SourceTarget, textExitEnd, ticketLift, ticketTearEnd
+  DetailFrame, easeInOutCurve, entryPaperEnd, entryTextEnd, entryTextStart, gestureTextEnd,
+  identityFrame, landingCurve, lerp, lerpRect, posterWindowVisible, pullCommitVelocity, pullRange, pullSlop, RectVp, resolveSourceTarget,
+  roundedRectShape, segment, SourceTarget, ticketLift, ticketTearEnd
 } from './TicketMotion'
 
-export type MotionMode = 'enter' | 'open' | 'pull' | 'pullCancel' | 'pullExit' | 'exitClick' | 'exitFallback'
+export type MotionMode = 'enter' | 'open' | 'pull' | 'pullCancel' | 'pullExit' | 'exitFallback'
 
 interface PageSlot {
   index: number
@@ -31,11 +31,9 @@ export class DetailMotion {
   @Trace ready: boolean = false
   @Trace mode: MotionMode = 'enter'
   @Trace enterTarget: number = 1 // 入场（1）或入场中途反向收回（0）的目标
-  @Trace reopening: boolean = false
   @Trace open: number = 0
   @Trace pull: number = 0
   @Trace turn: number = 1
-  @Trace clickExit: number = 0
   @Trace pagePos: number = 0
   @Trace wide: boolean = false
   @Trace stageW: number = 365
@@ -44,243 +42,108 @@ export class DetailMotion {
   @Trace originWinY: number = 0
 
   @Trace posterLocal: RectVp = { x: 77, y: 110, width: 210, height: 315 }
-  @Trace sourceLocal: RectVp = { x: 16, y: 180, width: 110, height: 165 }
-  @Trace sourceLC: number = 10
-  @Trace sourceRC: number = 10
-  @Trace isTicketSource: boolean = false
+  @Trace source?: SourceTarget = undefined
   @Trace target?: SourceTarget = undefined
 
   @Trace flyFilm?: Film = undefined
-  @Trace flyVisible: boolean = false
-  @Trace clickFlyStart: RectVp = { x: 77, y: 110, width: 210, height: 315 }
-  @Trace baseClipLocal: RectVp = { x: 0, y: 0, width: 365, height: 800 }
-  @Trace baseCornerLC: number = 28
-  @Trace baseCornerRC: number = 28
-  @Trace cancelT: number = 1
-  private cancelClipFrom: RectVp = { x: 0, y: 0, width: 365, height: 800 }
-  private cancelPaperFrom: number = 1
-  private cancelCornerLC: number = 28
-  private cancelCornerRC: number = 28
-  @Trace shadeTick: number = 0
-  private shadeMap: Map<number, number> = new Map<number, number>()
+  @Trace flyPage: number = 0
+  @Trace private scrollOffsets: Map<string, number> = new Map<string, number>()
 
   pageCorner(): number { return this.wide ? 15 : 13 }
 
-  setScrollTop(index: number, top: number): void {
-    this.shadeMap.set(index, Math.max(0, top))
-    this.shadeTick++
+  setScrollTop(id: string, top: number): void {
+    this.scrollOffsets.set(id, Math.max(0, top))
   }
 
-  scrollTopOf(index: number): number {
-    return this.shadeMap.get(index) ?? 0
+  scrollTopOf(id: string): number {
+    return this.scrollOffsets.get(id) ?? 0
   }
 
-  shadeFor(index: number): number {
-    const v = this.shadeMap.get(index) ?? 0
-    this.shadeTick // 订阅滚动变化，供背景混色刷新
-    return clamp(v / 192, 0, 1)
+  @Computed
+  get flyVisible(): boolean { return !!this.source }
+
+  @Computed
+  get sourceLocal(): RectVp {
+    if (!this.source) { return this.posterLocal }
+    const r = this.source.rect
+    return { x: r.x - this.originWinX, y: r.y - this.originWinY, width: r.width, height: r.height }
   }
 
-  beginPullSnapshot(): void {
-    this.baseClipLocal = { x: this.frame().clipL, y: this.frame().clipT,
-      width: Math.max(1, this.frame().clipR - this.frame().clipL), height: Math.max(1, this.frame().clipB - this.frame().clipT) }
-    this.baseCornerLC = this.frame().localCornerLX
-    this.baseCornerRC = this.frame().localCornerRX
+  private posterFraction(): number {
+    return landingCurve(segment(this.open, this.source?.kind === 'ticket' ? ticketLift : 0, 1))
   }
 
-  beginCancelSnapshot(): void {
-    this.cancelClipFrom = { x: this.baseClipLocal.x, y: this.baseClipLocal.y,
-      width: this.baseClipLocal.width, height: this.baseClipLocal.height }
-    this.cancelCornerLC = this.baseCornerLC
-    this.cancelCornerRC = this.baseCornerRC
-    this.cancelPaperFrom = Math.max(0.55, this.paperOpacity())
-    this.cancelT = 0
+  @Computed
+  get flyRect(): RectVp {
+    const rect = lerpRect(this.sourceLocal, this.posterLocal, this.posterFraction())
+    rect.x += (this.flyPage - this.pagePos) * this.stageW
+    return rect
   }
 
-  setCancelProgress(progress: number): void {
-    this.cancelT = clamp(progress, 0, 1)
+  // 纸面接近顶栏时原位淡入。整个展开过程都保留同一个返回按钮。
+  @Computed
+  get titleAlpha(): number {
+    const edge = Math.max(this.frame.clipT, this.frame.clipL, this.stageW - this.frame.clipR)
+    return this.infoAlpha() * (1 - easeInOutCurve(segment(edge, 0, 44)))
   }
 
-  posterFraction(): number {
-    const delay = this.reopening ? 0 : (this.isTicketSource ? ticketLift : 0)
-    return landingCurve(segment(this.open, delay, 1))
+  infoOffset(id: string): number {
+    if (!this.posterHidden(id)) { return 0 }
+    return this.wide ? Math.max(0, this.flyRect.x + this.flyRect.width - this.posterLocal.x - this.posterLocal.width) :
+      Math.max(0, this.flyRect.y + this.flyRect.height - this.posterLocal.y - this.posterLocal.height)
   }
 
-  // 飞行封面在内层局部坐标系下的矩形。
-  flyEntryLocal(): RectVp {
-    return lerpRect(this.sourceLocal, this.posterLocal, this.posterFraction())
-  }
-
-  targetLocal(): RectVp | undefined {
-    const t = this.target
-    if (!t) { return undefined }
-    return {
-      x: t.rect.x - this.originWinX, y: t.rect.y - this.originWinY,
-      width: t.rect.width, height: t.rect.height
-    }
-  }
-
-  private localRectFromEdges(l: number, t: number, r: number, b: number): RectVp {
-    return { x: l, y: t, width: Math.max(1, r - l), height: Math.max(1, b - t) }
-  }
-
-  frame(): DetailFrame {
+  // 展开和下拉独立叠加。按住时两个进度均冻结，回弹或反向可从同一帧开始。
+  @Computed
+  get frame(): DetailFrame {
     const w = this.stageW
     const h = this.stageH
+    const base = this.source && this.open < 1 ?
+      detailEntryPaperFrame(this.open, this.sourceLocal, this.source.leftCorner, this.source.rightCorner, w, h) : identityFrame(w, h)
     if (!this.ready) {
-      const f = identityFrame(w, h)
-      f.paperAlpha = 0
-      f.alpha = 0
-      return f
-    }
-    if (this.mode === 'pull' || this.mode === 'pullCancel' || this.mode === 'pullExit' || this.mode === 'exitFallback') {
-      const local = (this.mode !== 'exitFallback' && this.flyVisible) ? this.flyEntryLocal() : this.posterLocal
-      const frame = detailPullFrame(this.pull, this.turn, w, h, this.originWinX, this.originWinY, local,
-        this.mode === 'pullExit' ? this.target : undefined)
-      const fullRect: RectVp = { x: 0, y: 0, width: w, height: h }
-      const cornersStartL = detailCornerStart
-      if (this.mode === 'pull') {
-        const rect = this.localRectFromEdges(this.baseClipLocal.x, this.baseClipLocal.y,
-          this.baseClipLocal.x + this.baseClipLocal.width, this.baseClipLocal.y + this.baseClipLocal.height)
-        frame.clipL = rect.x; frame.clipT = rect.y
-        frame.clipR = rect.x + rect.width; frame.clipB = rect.y + rect.height
-        const intro = clamp(this.pull * 5, 0, 1)
-        frame.localCornerLX = lerp(this.baseCornerLC, detailCornerStart, intro) / frame.scaleX
-        frame.localCornerLY = frame.localCornerLX
-        frame.localCornerRX = lerp(this.baseCornerRC, detailCornerStart, intro) / frame.scaleX
-        frame.localCornerRY = frame.localCornerRX
-        frame.paperAlpha = 1
-      } else if (this.mode === 'pullCancel') {
-        const t = this.cancelT
-        const c = lerpRect(this.cancelClipFrom, fullRect, t)
-        frame.clipL = c.x; frame.clipT = c.y
-        frame.clipR = c.x + c.width; frame.clipB = c.y + c.height
-        frame.localCornerLX = lerp(this.cancelCornerLC, 0, t) / frame.scaleX
-        frame.localCornerLY = frame.localCornerLX
-        frame.localCornerRX = lerp(this.cancelCornerRC, 0, t) / frame.scaleX
-        frame.localCornerRY = frame.localCornerRX
-        frame.paperAlpha = lerp(this.cancelPaperFrom, 1, t)
-      } else if (this.mode === 'pullExit' && this.target) {
-        const c = lerpRect(this.baseClipLocal, local, frame.landing)
-        frame.clipL = c.x; frame.clipT = c.y
-        frame.clipR = c.x + c.width; frame.clipB = c.y + c.height
-        const visualL = lerp(cornersStartL * clamp(this.pull * 5, 0, 1), this.target.leftCorner, frame.landing)
-        const visualR = lerp(cornersStartL * clamp(this.pull * 5, 0, 1), this.target.rightCorner, frame.landing)
-        frame.localCornerLX = visualL / frame.scaleX
-        frame.localCornerLY = visualL / frame.scaleY
-        frame.localCornerRX = visualR / frame.scaleX
-        frame.localCornerRY = visualR / frame.scaleY
-      }
-      return frame
-    }
-    if (this.mode === 'exitClick') {
-      const base = identityFrame(w, h)
-      base.paperAlpha = 1 - landingCurve(segment(this.clickExit, textExitEnd, clickPaperEnd))
-      base.landing = segment(this.clickExit, 0, clickLanding)
+      base.paperAlpha = 0
+      base.alpha = 0
       return base
     }
-    if (this.mode === 'enter') {
-      if (this.reopening || !this.hasSourceFrame()) {
-        const base = identityFrame(w, h)
-        const e = landingCurve(segment(this.open, 0, 0.85))
-        base.paperAlpha = this.reopening ? 1 : clamp(segment(this.open, 0, 0.5), 0, 1)
-        if (!this.reopening && !this.hasSourceFrame()) {
-          // 无来源落点入场：短距离上移展开并淡入。
-          base.ty = 36 * (1 - e)
-          base.scaleX = 0.985 + 0.015 * e
-          base.scaleY = base.scaleX
-          base.localCornerLX = detailCornerStart * (1 - e) / base.scaleX
-          base.localCornerLY = base.localCornerLX
-          base.localCornerRX = base.localCornerLX
-          base.localCornerRY = base.localCornerLX
-        }
-        return base
-      }
-      const paperFrame = detailEntryPaperFrame(this.open, this.sourceLocal, this.sourceLC, this.sourceRC, w, h)
-      if (this.isTicketSource) {
-        paperFrame.paperAlpha = segment(this.open, ticketLift * 0.4, ticketLift * 1.5)
+    if (this.open < 1) {
+      if (this.flyVisible) {
+        base.paperAlpha = this.source?.kind === 'ticket' ? segment(this.open, ticketLift * 0.4, ticketLift * 1.5) :
+          segment(this.open, 0, 0.12)
       } else {
-        paperFrame.paperAlpha = segment(this.open, 0, 0.12)
+        base.ty = 36 * (1 - landingCurve(segment(this.open, 0, entryPaperEnd)))
+        base.paperAlpha = segment(this.open, 0, 0.5)
+        base.alpha = segment(this.open, 0.05, 0.55)
       }
-      return paperFrame
     }
-    return identityFrame(w, h)
+    if (this.pull <= 0) { return base }
+    return detailPullFrame(base, this.pull, this.turn, w, h, this.originWinX, this.originWinY,
+      this.flyVisible ? this.flyRect : this.posterLocal, this.mode === 'pullExit' ? this.target : undefined)
   }
 
-  private hasSourceFrame(): boolean {
-    return this.sourceLocal.width > 0 && this.sourceLocal.height > 0 && this.sourceLocal.width < this.stageW - 2
-  }
-
-  paperOpacity(): number {
-    return this.frame().paperAlpha
-  }
-
-  contentAlpha(): number {
-    if (!this.ready) { return 0 }
-    if (this.mode === 'exitFallback') { return this.frame().alpha }
-    if (this.mode === 'enter' && !this.reopening && !this.hasSourceFrame()) {
-      return segment(this.open, 0.05, 0.55)
-    }
-    return 1
-  }
-
-  // 正文文字、票根与顶栏、页码共用的显隐进度，保证任何时刻文字不与海报叠影。
   infoAlpha(): number {
     if (!this.ready) { return 0 }
-    if (this.mode === 'enter' && !this.reopening && !this.hasSourceFrame()) {
-      return easeInOutCurve(segment(this.open, 0.2, 0.85))
-    }
-    const entryVis = this.open >= 1 ? 1 : easeInOutCurve(segment(this.open, entryTextStart, entryTextEnd))
-    const pullVis = 1 - easeInOutCurve(segment(this.pull, 0.045, gestureTextEnd))
-    let exitVis = 1
-    if (this.mode === 'exitClick') { exitVis = 1 - easeInOutCurve(segment(this.clickExit, 0, textExitEnd)) }
-    if (this.mode === 'exitFallback') { exitVis = this.frame().alpha }
-    return clamp(entryVis * pullVis * exitVis, 0, 1)
+    const entry = easeInOutCurve(segment(this.open, entryTextStart, entryTextEnd))
+    const pull = 1 - easeInOutCurve(segment(this.pull, 0.045, gestureTextEnd))
+    return entry * pull
   }
 
-  backdropAlpha(): number {
-    if (!this.ready) { return 0 }
-    if (this.mode === 'enter') {
-      if (this.reopening) { return 1 }
-      return landingCurve(segment(this.open, 0.12, 0.92))
-    }
-    return this.paperOpacity()
+  flyCorner(left: boolean): number {
+    if (!this.source) { return this.pageCorner() }
+    const radius = lerp(left ? this.source.leftCorner : this.source.rightCorner, this.pageCorner(), this.posterFraction())
+    if (!this.target) { return radius * this.frame.scaleX }
+    const end = left ? this.target.leftCorner : this.target.rightCorner
+    return lerp(radius * this.frame.scaleX, end, this.frame.landing)
   }
 
-  backdropScale(): number { return this.frame().scaleX }
-
-  // 飞行封面的局部绘制矩形（内层局部坐标）。
-  flyRect(): RectVp {
-    if (this.mode === 'exitClick') {
-      const to = this.targetLocal()
-      if (!to) { return this.clickFlyStart }
-      const t = landingCurve(segment(this.clickExit, 0, clickLanding))
-      return lerpRect(this.clickFlyStart, to, t)
-    }
-    return this.flyEntryLocal()
+  flyLift(): number {
+    const lift = lerp(this.source?.lift ?? 0, this.wide ? 23 : 24, this.posterFraction()) * this.frame.scaleX
+    return this.target ? lerp(lift, this.target.lift, this.frame.landing) : lift
   }
 
-  flyLeftCorner(): number {
-    const t = this.flyProgress()
-    return lerp(this.flyStartLC, this.target && this.mode === 'exitClick' ? this.target.leftCorner : this.pageCorner(), t)
-  }
-
-  flyRightCorner(): number {
-    const t = this.flyProgress()
-    return lerp(this.flyStartRC, this.target && this.mode === 'exitClick' ? this.target.rightCorner : this.pageCorner(), t)
-  }
-
-  @Trace flyStartLC: number = 10
-  @Trace flyStartRC: number = 10
-
-  private flyProgress(): number {
-    if (this.mode === 'exitClick') { return landingCurve(segment(this.clickExit, 0, clickLanding)) }
-    return this.posterFraction()
-  }
-
-  shadowLiftFactor(): number {
-    if (this.mode === 'exitClick') { return 0.35 + 0.65 * (1 - this.flyProgress()) }
-    return 0.45 + 0.55 * (1 - this.posterFraction())
+  badgeAlpha(): number {
+    if (this.source?.kind === 'hero') { return 0 }
+    const progress = this.posterFraction() * (1 - this.frame.landing)
+    return 1 - segment(progress, 0, 0.35)
   }
 
   // 详情页内某场次海报是否让位给飞行封面隐藏。
@@ -288,29 +151,14 @@ export class DetailMotion {
     return this.flyVisible && this.flyFilm?.record.id === id
   }
 
-  isExiting(): boolean {
-    return this.mode === 'exitClick' || this.mode === 'pullExit' || this.mode === 'exitFallback' ||
-      (this.mode === 'enter' && this.enterTarget < 1)
+  // 只有命中策略真正改变时才更新 NavDestination，保留按下中的标题栏按钮。
+  @Computed
+  get exiting(): boolean {
+    return this.mode === 'pullExit' || this.mode === 'exitFallback' || (this.mode === 'enter' && this.enterTarget < 1)
   }
 
-  // 退场后段让点击穿透到底页，落下后（甚至尚未移除详情时）即可立即点下一场。
-  passThrough(): boolean {
-    return this.isExiting()
-  }
-
-  landingValue(): number {
-    if (this.turn >= 0.999) { return 0 }
-    return segment(this.pull, this.turn, 1)
-  }
-
-  contentGone(): boolean {
-    if (this.mode === 'exitClick') { return this.clickExit >= textExitEnd }
-    if (this.mode === 'exitFallback') { return this.pull >= 0.92 }
-    if (this.mode === 'enter' && this.enterTarget < 1 && this.flyVisible) { return true }
-    return false
-  }
-
-  actionsVisible(): boolean {
+  @Computed
+  get actionsVisible(): boolean {
     return this.mode === 'open' || (this.mode === 'enter' && this.enterTarget >= 1) || this.mode === 'pullCancel'
   }
 }
@@ -320,9 +168,8 @@ struct DetailPageContent {
   @Require @Param film: Film
   @Require @Param journal: Journal
   @Require @Param motion: DetailMotion
-  @Require @Param pageIndex: number
   @Param wide: boolean = false
-  @Event onScrollTop: (index: number, top: number) => void = (): void => {}
+  @Event onScrollTop: (id: string, top: number) => void = (): void => {}
 
   private scroller: Scroller = new Scroller()
 
@@ -340,7 +187,8 @@ struct DetailPageContent {
         Text(this.liveFilm.posterCaption).fontColor(muted).fontSize(13).margin({ top: 7 }).textAlign(this.wide ? TextAlign.Start : TextAlign.Center)
       }
       Column() { TicketStub({ film: this.liveFilm }) }.width('100%').margin({ top: 26 })
-      ArchivedTicket({ recordId: this.liveFilm.record.id, revision: this.journal.photoRevision })
+      ArchivedTicket({ recordId: this.liveFilm.record.id, revision: this.journal.photoRevision,
+        reduced: this.journal.motionReduced })
       FilmSection({ journal: this.journal, film: this.liveFilm }).margin({ top: 18 })
       Row({ space: 7 }) {
         Image($r('app.media.remove')).width(18).height(18).colorFilter(iconColor(this.getUIContext(), $r('app.color.remove')))
@@ -348,6 +196,8 @@ struct DetailPageContent {
       }.height(48).margin({ top: 24 }).id('delete-' + this.liveFilm.record.id)
       .onClick((): void => confirmDelete(this.getUIContext(), this.journal, this.liveFilm))
     }.width('100%').constraintSize({ maxWidth: 520 }).alignItems(this.wide ? HorizontalAlign.Start : HorizontalAlign.Center)
+    .translate({ x: this.wide ? this.motion.infoOffset(this.liveFilm.record.id) : 0,
+      y: this.wide ? 0 : this.motion.infoOffset(this.liveFilm.record.id) })
     .opacity(this.motion.infoAlpha())
   }
 
@@ -372,10 +222,11 @@ struct DetailPageContent {
           top: this.journal.insets.top + 72, bottom: this.journal.insets.bottom + 38 })
       }
     }.id('detailScroll-' + this.liveFilm.record.id).scrollBar(BarState.Off).align(Alignment.Top).width('100%').height('100%')
+    .initialOffset({ yOffset: this.motion.scrollTopOf(this.film.record.id) })
     .edgeEffect(EdgeEffect.None)
-    .hitTestBehavior(this.motion.passThrough() ? HitTestMode.None : HitTestMode.Default)
+    .hitTestBehavior(this.motion.exiting ? HitTestMode.None : HitTestMode.Default)
     .onDidScroll((): void => {
-      this.onScrollTop(this.pageIndex, this.scroller.currentOffset()?.yOffset ?? 0)
+      this.onScrollTop(this.film.record.id, this.scroller.currentOffset()?.yOffset ?? 0)
     })
   }
 }
@@ -383,74 +234,51 @@ struct DetailPageContent {
 // 翻页容器外的公共背景：按相邻两页实际偏移混色，中途反向时随 pagePos 原路回退。
 @ComponentV2
 struct DetailBackdrop {
-  @Require @Param journal: Journal
   @Require @Param motion: DetailMotion
   @Require @Param pages: Film[]
+  @Require @Param pageOffset: number
+  @Require @Param shade: number
 
   @Builder
-  pageLayer(index: number, layerAlpha: number) {
+  pageLayer(index: number) {
     if (this.pages[index]) {
       Stack() {
         if (this.pages[index].poster?.poster) {
           CoverImage({ path: this.pages[index].poster?.poster ?? '', pixels: 500, backdrop: true })
-            .scale({ x: 1.2, y: 1.2 }).blur(this.getUIContext().vp2px(54))
+            .scale({ x: 1.2, y: 1.2 })
         }
       }.width('100%').height(560).position({ x: 0, y: 0 }).clip(true)
       .linearGradient({ angle: 180, colors: [[this.pages[index].topColor, 0], [this.pages[index].bottomColor, 1]] })
-      .opacity(this.weakAlpha() * layerAlpha)
+      .opacity(Math.min(1, 1 + this.pageOffset - index))
       .hitTestBehavior(HitTestMode.None)
     }
   }
 
-  private weakAlpha(): number {
-    return 1
-  }
-
   private backdropColorOpacity(): number {
     const base = (themeColor(this.getUIContext(), ink) & 255) > 128 ? 0.7 : 0.5
-    return base * (1 - 0.75 * this.mixShade())
+    return base * (1 - 0.75 * this.shade) * landingCurve(segment(this.motion.open, 0.12, 0.92))
   }
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      // 纸色打底，避免两页交叉淡化时透出底页内容。
-      Row().width('100%').height(560).backgroundColor(paper).hitTestBehavior(HitTestMode.None)
       if (this.pages.length > 0) {
         Stack({ alignContent: Alignment.TopStart }) {
-          this.pageLayer(this.loIndex(), 1)
-          if (this.hiFrac() > 0.001 && this.hiIndex() !== this.loIndex()) {
-            this.pageLayer(this.hiIndex(), this.hiFrac())
-          }
+          Repeat<number>(backdropIndices(this.pageOffset)).each((page: RepeatItem<number>) => {
+            this.pageLayer(page.item)
+          }).key((index: number): string => this.pages[index].record.id)
         }.width('100%').height(560).position({ x: 0, y: 0 })
-        .opacity(this.backdropColorOpacity())
+        // 先混合两页再整体着色，旧页移除时才不会改变纸面亮度。
+        .renderGroup(true).opacity(this.backdropColorOpacity())
         .hitTestBehavior(HitTestMode.None)
 
+        // 保留渐变末端的完整纸色，背景混色只作用于上方的海报层。
         Row().width('100%').height(560).position({ x: 0, y: 0 })
           .linearGradient({ angle: 180, colors: [
             [paperTint(this.getUIContext(), '85'), 0], [paperTint(this.getUIContext(), '00'), .16],
             [paperTint(this.getUIContext(), '4D'), .55], [paperTint(this.getUIContext(), 'FF'), 1]
           ] }).hitTestBehavior(HitTestMode.None)
-        Row().width('100%').height(this.journal.insets.top + 76).position({ x: 0, y: 0 })
-          .linearGradient({ angle: 180, colors: [
-            [paperTint(this.getUIContext(), 'FF'), 0], [paperTint(this.getUIContext(), 'F5'), .58],
-            [paperTint(this.getUIContext(), '00'), 1]
-          ] }).opacity(this.mixShade()).hitTestBehavior(HitTestMode.None)
       }
-    }.width('100%').height(560).clip(true).opacity(this.motion.backdropAlpha()).hitTestBehavior(HitTestMode.None)
-  }
-
-  private pos(): number { return clamp(this.motion.pagePos, 0, Math.max(0, this.pages.length - 1)) }
-  private loIndex(): number { return clamp(Math.floor(this.pos()), 0, Math.max(0, this.pages.length - 1)) }
-  private hiIndex(): number { return clamp(Math.ceil(this.pos()), 0, Math.max(0, this.pages.length - 1)) }
-  private hiFrac(): number {
-    if (this.hiIndex() === this.loIndex()) { return 0 }
-    return clamp(this.pos() - this.loIndex(), 0, 1)
-  }
-  private mixShade(): number {
-    const lo = this.motion.shadeFor(this.loIndex())
-    if (this.hiFrac() <= 0) { return lo }
-    const hi = this.motion.shadeFor(this.hiIndex())
-    return lerp(lo, hi, this.hiFrac())
+    }.width('100%').height(560).clip(true).opacity(this.motion.frame.paperAlpha).hitTestBehavior(HitTestMode.None)
   }
 }
 
@@ -458,31 +286,29 @@ struct DetailBackdrop {
 struct FlyingPosterView {
   @Require @Param motion: DetailMotion
 
-  private flyW(): number { return Math.max(1, this.motion.flyRect().width) }
-  private flyH(): number { return Math.max(1, this.motion.flyRect().height) }
-  private sx(): number { return this.flyW() / Math.max(1, this.motion.posterLocal.width) }
-  private sy(): number { return this.flyH() / Math.max(1, this.motion.posterLocal.height) }
+  @Computed
+  get widthVp(): number { return this.motion.flyRect.width * this.motion.frame.scaleX }
+
+  @Computed
+  get heightVp(): number { return this.motion.flyRect.height * this.motion.frame.scaleY }
+
   private radii(): BorderRadiuses {
-    const lc = this.motion.flyLeftCorner()
-    const rc = this.motion.flyRightCorner()
+    const lc = this.motion.flyCorner(true)
+    const rc = this.motion.flyCorner(false)
     return { topLeft: lc, bottomLeft: lc, topRight: rc, bottomRight: rc }
   }
 
   build() {
     if (this.motion.flyVisible && this.motion.flyFilm) {
       Stack({ alignContent: Alignment.TopStart }) {
-        Stack({ alignContent: Alignment.TopStart }) {
-          Poster({ film: this.motion.flyFilm!, posterWidth: this.motion.posterLocal.width,
-            posterHeight: this.motion.posterLocal.height, corner: 0, lift: 0, pixels: 500 })
-            .scale({ x: this.sx(), y: this.sy(), centerX: 0, centerY: 0 })
-        }
-        .width(this.flyW()).height(this.flyH())
-        .borderRadius(this.radii()).clip(true)
+        Poster({ film: this.motion.flyFilm!, posterWidth: this.widthVp,
+          posterHeight: this.motion.source?.kind === 'ticket' ? this.heightVp : 0,
+          badgeAlpha: this.motion.badgeAlpha(), inFlight: true, corner: 0, lift: 0, pixels: 500 })
       }
-      .width(this.flyW()).height(this.flyH())
-      .borderRadius(this.radii())
-      .position({ x: this.motion.flyRect().x, y: this.motion.flyRect().y })
-      .shadow({ radius: 14 * this.motion.shadowLiftFactor(), offsetY: 7 * this.motion.shadowLiftFactor(), color: '#33000000' })
+      .width(this.widthVp).height(this.heightVp).borderRadius(this.radii()).clip(true)
+      .position({ x: this.motion.flyRect.x * this.motion.frame.scaleX, y: this.motion.flyRect.y * this.motion.frame.scaleY })
+      .shadow({ radius: this.motion.flyLift(), offsetY: this.motion.flyLift() * 0.48, color: '#38000000' })
+      .opacity(this.motion.frame.alpha)
       .hitTestBehavior(HitTestMode.None).accessibilityLevel('no-hide-descendants').id('detailFlyingPoster')
     }
   }
@@ -493,17 +319,15 @@ export struct Detail {
   @Require @Param journal: Journal
   @Local motion: DetailMotion = new DetailMotion()
   @Local positionIndex: number = 0
+  @Local private adjacentPages: number = 0
   @Local wide: boolean = false
 
-  private started: boolean = false
   private alive: boolean = false
   private session: number = 0
   private popScheduled: boolean = false
-  private sourceRestored: boolean = true
 
   private vsync?: displaySync.DisplaySync
   private frameCb = (info: displaySync.IntervalInfo): void => { this.onFrame() }
-  private lastTickMs: number = 0
   private clockRunning: boolean = false
 
   private enterStartMs: number = 0
@@ -558,13 +382,11 @@ export struct Detail {
       this.motion.posterLocal = this.expectedPosterLocal(initW, this.wide)
     }
     this.journal.lifting = ''
-    this.journal.tearing = ''
     this.journal.tearProgress = 0
   }
 
   aboutToDisappear(): void {
     this.alive = false
-    this.journal.detailOpening = false
     clearTimeout(this.pendingExitTimer)
     this.stopClock()
     if (this.vsync) {
@@ -579,22 +401,11 @@ export struct Detail {
   private releaseHidden(): void {
     this.journal.detailOpening = false
     this.journal.lifting = ''
-    this.journal.tearing = ''
     this.journal.tearProgress = 0
-    this.sourceRestored = true
-  }
-
-  private restoreSource(): void {
-    if (this.sourceRestored) { return }
-    this.journal.lifting = ''
-    this.journal.tearing = ''
-    this.journal.tearProgress = 0
-    this.sourceRestored = true
   }
 
   private hideSource(marker: string): void {
     this.journal.lifting = marker
-    this.sourceRestored = false
   }
 
   private windowWidthVp(): number {
@@ -618,24 +429,17 @@ export struct Detail {
   }
 
   private focusSelection(): void {
-    const idx = this.journal.pages.findIndex((f: Film): boolean => f.record.id === this.journal.selected)
-    this.positionIndex = idx >= 0 ? idx : 0
+    this.positionIndex = Math.max(0, this.journal.detailIndex())
   }
 
   private currentFilm(): Film | undefined {
     return this.journal.pages[this.positionIndex] ?? this.journal.byId.get(this.journal.selected)
   }
 
-  private currentMarker(): string {
-    const film = this.currentFilm()
-    return film && this.journal.origin ? this.journal.origin + film.record.id : ''
-  }
-
   private measureSource(id: string): SourceTarget | undefined {
     const ui = this.getUIContext()
     return resolveSourceTarget(ui, this.journal.origin, this.journal.originPage, id, this.journal.tickets,
-      this.journal.insets, { x: this.motion.originWinX, y: this.motion.originWinY, width: this.motion.stageW, height: this.motion.stageH },
-      this.windowWidthVp(), this.windowHeightVp())
+      this.journal.insets, this.windowWidthVp(), this.windowHeightVp())
   }
 
   private measureDetailPosterLocal(): RectVp {
@@ -646,14 +450,13 @@ export struct Detail {
       if (node && node.isAttached()) {
         const size = node.getMeasuredSize()
         const pos = node.getPositionToWindowWithTransform()
-        const f = this.motion.frame()
+        const f = this.motion.frame
         const sx = Math.max(0.01, f.scaleX)
         const sy = Math.max(0.01, f.scaleY)
         // getMeasuredSize() 返回未变换布局尺寸（px），不随 scale 改变。
         const w = ui.px2vp(size.width)
         const h = ui.px2vp(size.height)
-        const pageShiftX = (this.positionIndex - this.motion.pagePos) * this.motion.stageW
-        const x = (pos.x - this.motion.originWinX - f.tx - pageShiftX) / sx
+        const x = (pos.x - this.motion.originWinX - f.tx) / sx
         const y = (pos.y - this.motion.originWinY - f.ty) / sy
         return { x: x, y: y, width: w, height: h }
       }
@@ -666,16 +469,17 @@ export struct Detail {
     if (wide) {
       const rowW = Math.min(w, 1000)
       const rowLeft = (w - rowW) / 2
-      return { x: rowLeft + ins.left + 32, y: ins.top + 72, width: 320, height: 480 }
+      const extra = Math.max(0, rowW - ins.left - ins.right - 64 - 320 - 48 - 520)
+      return { x: rowLeft + ins.left + 32 + extra / 2, y: ins.top + 72, width: 320, height: 480 }
     }
     return { x: (w + ins.left - ins.right - 210) / 2, y: ins.top + 72, width: 210, height: 315 }
   }
 
   private updatePosterLocal(): void {
     // 仅在页面未做下拉/收束缩放时采样静止布局位置，避免把变换结果反复当布局结果。
-    const f = this.motion.frame()
+    const f = this.motion.frame
     const untransformed = Math.abs(f.scaleX - 1) < 0.001 && Math.abs(f.tx) < 0.5 && Math.abs(f.ty) < 0.5
-    if (untransformed && (this.motion.mode === 'open' || (this.motion.mode === 'enter' && !this.motion.reopening))) {
+    if (untransformed && !this.motion.exiting && this.motion.pagePos === this.positionIndex) {
       const r = this.measureDetailPosterLocal()
       const expectedW = this.wide ? 320 : 210
       if (r.width > 20 && r.height > 20 && Math.abs(r.width - expectedW) < 2) {
@@ -723,145 +527,85 @@ export struct Detail {
       this.updatePosterLocal()
     }
     if (changed) {
-      // 窗口尺寸改变使固定坐标失效：重测当前场次落点，正在收束中的改用短距离整页退出。
-      if (this.motion.mode === 'pullExit' || this.motion.mode === 'exitClick' || this.motion.mode === 'exitFallback') {
-        this.motion.target = undefined
-        this.motion.mode = 'exitFallback'
-        this.exitFromValue = this.motion.pull
-        this.exitStartMs = Date.now()
-        this.exitDurMs = Math.max(120, (1 - this.exitFromValue) * detailExitMillis)
-        this.startClock()
+      this.stopGestures()
+      this.motion.pagePos = this.positionIndex
+      if (this.motion.exiting) {
+        this.motion.open = 1
+        this.startFallbackExit(this.motion.pull)
       } else {
-        // 非退场态下窗口尺寸剧变（旋转/分屏/宽屏切换）：落到当前场次完整展开稳定帧并释放隐藏来源，控件立即可触达。
         this.finishEntry()
       }
     }
   }
 
-  // 首次入场：记住来源页与前缀，记录来源海报位置，票根撕开只占开头一段。
-  private startInitialEntry(): void {
-    if (this.started) { return }
-    this.started = true
-    const film = this.currentFilm()
-    if (!film) {
-      this.motion.open = 1
-      this.motion.mode = 'open'
-      return
-    }
-    this.motion.flyFilm = film
-    const src = this.measureSource(film.record.id)
-    if (this.journal.motionReduced) {
-      this.motion.open = 1
-      this.motion.mode = 'open'
-      this.motion.flyVisible = false
-      this.releaseHidden()
-      return
-    }
-    if (src) {
-      this.motion.sourceLocal = {
-        x: src.rect.x - this.motion.originWinX, y: src.rect.y - this.motion.originWinY,
-        width: src.rect.width, height: src.rect.height
-      }
-      this.motion.sourceLC = src.leftCorner
-      this.motion.sourceRC = src.rightCorner
-      this.motion.isTicketSource = src.isTicket
-      this.motion.flyStartLC = src.leftCorner
-      this.motion.flyStartRC = src.rightCorner
-      this.motion.reopening = false
-      this.motion.flyVisible = true
-      this.hideSource(this.journal.origin + film.record.id)
-      if (src.isTicket) {
-        this.journal.tearing = this.journal.origin + film.record.id
-      }
-    } else {
-      // 没有可测来源落点：全屏短距离展开淡入，不伪造来源飞行。
-      this.motion.sourceLocal = this.motion.posterLocal
-      this.motion.sourceLC = this.motion.pageCorner()
-      this.motion.sourceRC = this.motion.pageCorner()
-      this.motion.flyStartLC = this.motion.sourceLC
-      this.motion.flyStartRC = this.motion.sourceRC
-      this.motion.isTicketSource = false
-      this.motion.reopening = false
-      this.motion.flyVisible = false
-      this.releaseHidden()
-    }
+  private stopGestures(): void {
+    this.pageAnimActive = false
+    this.gestureLock = ''
+    this.pullTracking = false
+    this.pullActive = false
+  }
+
+  private animateOpen(target: number): void {
     this.motion.mode = 'enter'
-    this.motion.enterTarget = 1
-    this.motion.open = 0
-    this.enterFromOpen = 0
+    this.motion.enterTarget = target
+    this.enterFromOpen = this.motion.open
     this.enterStartMs = Date.now()
-    this.enterDurMs = detailEntryMillis
+    const duration = target === 1 ? detailEntryMillis : detailExitMillis
+    this.enterDurMs = Math.max(1, Math.abs(this.enterFromOpen - target) * duration)
     this.startClock()
   }
 
-  // 同实例在退场途中被用户点开另一场：复用当前详情页，从当前画面展开新场次。
+  private startInitialEntry(): void {
+    const film = this.currentFilm()
+    if (!film || this.journal.motionReduced) {
+      this.finishEntry()
+      return
+    }
+    const src = this.measureSource(film.record.id)
+    this.motion.flyFilm = film
+    this.motion.flyPage = this.positionIndex
+    this.motion.source = src
+    if (src) {
+      this.hideSource(this.journal.origin + film.record.id)
+    }
+    this.motion.open = 0
+    this.animateOpen(1)
+  }
+
+  // 原卡再次点开时反向续播。切换场次时从新卡的实际位置起飞。
   @Monitor('journal.detailSession')
   onSessionChange(): void {
     if (!this.alive || this.journal.detailSession === this.session) { return }
     this.session = this.journal.detailSession
     clearTimeout(this.pendingExitTimer)
     this.popScheduled = false
-    this.pageAnimActive = false
-    this.gestureLock = ''
-    this.pullTracking = false
-    this.pullActive = false
-
-    // 先恢复旧原卡再测新来源海报（旧飞行封面仍保持当前画面用于无缝重开起点）。
-    const oldFlyLocal = this.motion.flyVisible ? this.motion.flyRect() : this.measureDetailPosterLocal()
-    this.releaseHidden()
-    const idx = this.journal.pages.findIndex((f: Film): boolean => f.record.id === this.journal.selected)
-    this.positionIndex = idx >= 0 ? idx : Math.min(Math.max(0, this.positionIndex), Math.max(0, this.journal.pages.length - 1))
+    this.stopGestures()
+    this.focusSelection()
     this.motion.pagePos = this.positionIndex
-    this.motion.pull = 0
-    this.motion.clickExit = 0
-    this.motion.turn = 1
-    this.motion.target = undefined
-    const film = this.currentFilm()
-    if (!film) { return }
-    this.motion.posterLocal = this.measureDetailPosterLocal()
-
-    if (this.journal.motionReduced) {
-      this.motion.flyVisible = false
-      this.motion.flyFilm = film
-      this.motion.open = 1
-      this.motion.mode = 'open'
-      this.releaseHidden()
+    if (this.motion.mode === 'enter' && this.motion.flyVisible &&
+      this.motion.flyFilm?.record.id === this.journal.selected && !this.journal.motionReduced) {
+      this.animateOpen(1)
       return
     }
-    this.motion.flyFilm = film
-    this.motion.sourceLocal = oldFlyLocal
-    this.motion.sourceLC = this.motion.pageCorner()
-    this.motion.sourceRC = this.motion.pageCorner()
-    this.motion.flyStartLC = this.motion.pageCorner()
-    this.motion.flyStartRC = this.motion.pageCorner()
-    this.motion.isTicketSource = false
-    this.motion.reopening = true
-    this.motion.flyVisible = true
-    // 新来源原卡保持显示在底页（详情纸面全屏盖住），不隐藏新原卡以免落点错乱；
-    // 详情海报页内保持隐藏直到飞行封面落位交接。
-    this.motion.mode = 'enter'
-    this.motion.enterTarget = 1
-    this.motion.open = 0
-    this.enterFromOpen = 0
-    this.enterStartMs = Date.now()
-    this.enterDurMs = Math.round(detailEntryMillis * 0.88)
-    this.startClock()
+    this.releaseHidden()
+    this.motion.pull = 0
+    this.motion.turn = 1
+    this.motion.target = undefined
+    this.motion.posterLocal = this.expectedPosterLocal(this.motion.stageW, this.wide)
+    this.journal.detailOpening = true
+    this.startInitialEntry()
   }
 
   // 编辑、删除、同步或筛选使 pages 变化：重新确认场次 ID 与来源，不再次展开。
   @Monitor('journal.pages')
   onPagesChange(): void {
-    if (!this.alive || this.popScheduled) { return }
+    if (!this.alive || this.popScheduled || this.session !== this.journal.detailSession) { return }
     const pages = this.journal.pages
     if (pages.length === 0) {
-      this.releaseHidden()
-      if (this.journal.routes.getAllPathName().indexOf('detail') >= 0) {
-        this.popScheduled = true
-        this.journal.routes.pop(false)
-      }
+      this.completeExit()
       return
     }
-    const idx = pages.findIndex((f: Film): boolean => f.record.id === this.journal.selected)
+    const idx = this.journal.detailIndex()
     const targetIdx = idx >= 0 ? idx : clamp(this.positionIndex, 0, pages.length - 1)
     this.positionIndex = targetIdx
     if (!this.pageAnimActive && this.gestureLock !== 'swipe') {
@@ -869,11 +613,8 @@ export struct Detail {
     }
     this.journal.selected = pages[targetIdx].record.id
     // 若正在飞行交接且场次已变，立即释放隐藏卡片。
-    if (this.motion.flyVisible && this.motion.flyFilm?.record.id !== this.journal.selected && !this.motion.isExiting()) {
-      this.motion.flyVisible = false
-      this.motion.open = 1
-      this.motion.mode = 'open'
-      this.releaseHidden()
+    if (this.motion.flyVisible && this.motion.flyFilm?.record.id !== this.journal.selected && !this.motion.exiting) {
+      this.finishEntry()
     }
     setTimeout((): void => {
       if (this.alive && this.motion.mode === 'open') { this.updatePosterLocal() }
@@ -881,12 +622,14 @@ export struct Detail {
   }
 
   private finishEntry(): void {
+    this.adjacentPages = 2
     this.motion.open = 1
     this.motion.pull = 0
     this.motion.mode = 'open'
-    this.motion.flyVisible = false
+    this.motion.source = undefined
     this.motion.flyFilm = undefined
-    this.motion.reopening = false
+    this.motion.turn = 1
+    this.motion.target = undefined
     this.releaseHidden()
     this.updatePosterLocal()
     this.stopClockIfIdle()
@@ -894,7 +637,12 @@ export struct Detail {
 
   // 取消下拉或返回继续展开。
   private startPullCancel(): void {
-    if (this.motion.mode !== 'pullCancel') { this.motion.beginCancelSnapshot() }
+    if (this.journal.motionReduced) {
+      this.motion.pagePos = this.positionIndex
+      this.finishEntry()
+      return
+    }
+    if (this.motion.pagePos !== this.positionIndex) { this.animatePageTo(this.positionIndex) }
     this.motion.mode = 'pullCancel'
     this.motion.turn = 1
     this.cancelFromPull = this.motion.pull
@@ -910,7 +658,6 @@ export struct Detail {
       this.vsync = displaySync.create()
       this.vsync.on('frame', this.frameCb)
     }
-    this.lastTickMs = Date.now()
     this.vsync.start()
     this.clockRunning = true
   }
@@ -924,15 +671,16 @@ export struct Detail {
 
   private stopClockIfIdle(): void {
     const busyAnim = (this.motion.mode === 'enter') || this.motion.mode === 'pullCancel' || this.motion.mode === 'pullExit' ||
-      this.motion.mode === 'exitClick' || this.motion.mode === 'exitFallback' || this.pageAnimActive
-    if (!busyAnim && !this.pullActive) { this.stopClock() }
+      this.motion.mode === 'exitFallback' || this.pageAnimActive
+    if (!busyAnim) { this.stopClock() }
   }
 
   private onFrame(): void {
     if (!this.alive || this.session !== this.journal.detailSession) { return }
     const now = Date.now()
-    const dt = clamp(now - this.lastTickMs, 0, 64)
-    this.lastTickMs = now
+
+    // 首帧只排版当前场次。随后每帧多挂载一个相邻页，横滑可随时接管。
+    if (this.adjacentPages < 2 && !this.motion.exiting) { this.adjacentPages++ }
 
     // 横翻连续位置推进
     if (this.pageAnimActive) {
@@ -948,63 +696,31 @@ export struct Detail {
     }
 
     if (this.motion.mode === 'enter') {
-      if (!this.pullActive) {
-        this.enterStartMs += 0
-        const t = clamp((now - this.enterStartMs) / Math.max(1, this.enterDurMs), 0, 1)
-        if (t < 0.5 && !this.motion.reopening) { this.updatePosterLocal() }
-        this.motion.open = lerp(this.enterFromOpen, this.motion.enterTarget, t)
-        if (this.motion.isTicketSource && !this.motion.reopening) {
-          this.journal.tearProgress = Math.sin(Math.PI * segment(this.motion.open, 0, ticketTearEnd))
-        }
-        if (t >= 1) {
-          this.journal.tearProgress = 0
-          if (this.motion.enterTarget >= 1) {
-            this.finishEntry()
-          } else {
-            // 入场途中立即返回：已收拢回来源海报，先让原卡接手再移除详情。
-            this.completeExit()
-          }
-          return
-        }
+      const t = clamp((now - this.enterStartMs) / this.enterDurMs, 0, 1)
+      if (t < 0.5 && this.motion.enterTarget === 1) { this.updatePosterLocal() }
+      this.motion.open = lerp(this.enterFromOpen, this.motion.enterTarget, t)
+      if (t >= 1) {
+        if (this.motion.enterTarget === 1) { this.finishEntry() } else { this.completeExit() }
+        return
       }
     } else if (this.motion.mode === 'pullCancel') {
-      const t = clamp((now - this.cancelStartMs) / Math.max(1, this.cancelDurMs), 0, 1)
-      this.motion.setCancelProgress(t)
-      this.motion.pull = this.cancelFromPull * (1 - t)
-      this.motion.open = lerp(this.cancelFromOpen, 1, t)
-      if (this.motion.isTicketSource && !this.motion.reopening) {
-        this.journal.tearProgress = Math.sin(Math.PI * segment(this.motion.open, 0, ticketTearEnd))
+      const elapsed = now - this.cancelStartMs
+      if (elapsed >= this.cancelDurMs) {
+        this.finishEntry()
+        return
       }
-      if (t >= 1) {
-        this.motion.pull = 0
-        this.motion.open = 1
-        if (this.motion.flyVisible) {
-          this.finishEntry()
-        } else {
-          this.motion.mode = 'open'
-        }
-        this.updatePosterLocal()
-      }
+      const progress = landingCurve(elapsed / this.cancelDurMs)
+      this.motion.pull = this.cancelFromPull * (1 - progress)
+      this.motion.open = lerp(this.cancelFromOpen, 1, progress)
     } else if (this.motion.mode === 'pullExit' || this.motion.mode === 'exitFallback') {
-      const t = clamp((now - this.exitStartMs) / Math.max(1, this.exitDurMs), 0, 1)
+      const t = clamp((now - this.exitStartMs) / this.exitDurMs, 0, 1)
       this.motion.pull = lerp(this.exitFromValue, 1, t)
-      const a = segment(this.motion.pull, this.motion.turn, 1)
-      if (this.motion.mode === 'pullExit' && a >= 0.94 && !this.sourceRestored) {
-        // 先让原卡接手，详情仍在下一拍移除。
-        this.restoreSource()
-      }
-      if (t >= 1) {
-        this.completeExit()
-      }
-    } else if (this.motion.mode === 'exitClick') {
-      const t = clamp((now - this.exitStartMs) / Math.max(1, this.exitDurMs), 0, 1)
-      this.motion.clickExit = lerp(this.exitFromValue, 1, t)
-      if (this.motion.clickExit >= clickLanding && !this.sourceRestored) {
-        this.restoreSource()
-      }
-      if (t >= 1) {
-        this.completeExit()
-      }
+      if (t >= 1) { this.completeExit() }
+    }
+    if (this.journal.detailOpening && this.motion.source?.kind === 'ticket') {
+      // 副券撕开后留在纸面背后。提前下拉时，随海报一起归位。
+      this.journal.tearProgress = this.motion.open >= entryPaperEnd ? 0 :
+        easeInOutCurve(segment(this.motion.open, 0, ticketTearEnd)) * (1 - this.motion.frame.landing)
     }
     this.stopClockIfIdle()
   }
@@ -1013,165 +729,103 @@ export struct Detail {
     if (this.popScheduled || !this.alive || this.session !== this.journal.detailSession) { return }
     this.popScheduled = true
     this.stopClock()
-    // 先恢复原卡，再立即移除详情（pop(false) 无系统二次动画），先让原卡接手再移除详情。
     this.releaseHidden()
-    this.journal.routes.pop(false)
+    const names = this.journal.routes.getAllPathName()
+    if (names[names.length - 1] === 'detail') {
+      this.journal.routes.pop(false)
+    } else {
+      this.journal.routes.removeByName('detail')
+    }
   }
 
-  // 侧滑或返回按钮、下拉提交共用的退场入口。
+  // 侧滑提交、返回按钮与下拉松手共用当前画面。
   private requestDismiss(): void {
-    if (!this.alive || this.popScheduled) { return }
+    if (!this.alive || this.popScheduled || this.motion.exiting) { return }
+    this.stopGestures()
     if (this.journal.motionReduced) {
       this.completeExit()
       return
     }
-    if (this.motion.mode === 'exitClick' || this.motion.mode === 'pullExit' || this.motion.mode === 'exitFallback' ||
-      (this.motion.mode === 'enter' && this.motion.enterTarget < 1)) {
+    if (this.motion.mode === 'enter') {
+      this.animateOpen(0)
       return
     }
-    if (this.motion.mode === 'pull' && (this.pullActive || this.motion.pull > 0.001)) {
-      this.pullTracking = false
-      this.pullActive = false
-      this.gestureLock = ''
-      this.startPullCommit()
-      return
-    }
-    if (this.motion.mode === 'pullCancel') {
-      this.startPullCommit()
-      return
-    }
-    // 展开尚未结束：直接沿入场曲线反向收回来源海报（或短距离退出）。
-    if (this.motion.mode === 'enter' && this.motion.open < 0.999) {
-      const film = this.currentFilm()
-      const fresh = film ? this.measureSource(film.record.id) : undefined
-      if (fresh && this.motion.flyVisible && !this.motion.reopening) {
-        this.motion.mode = 'enter'
-        this.motion.enterTarget = 0
-        this.motion.sourceLocal = {
-          x: fresh.rect.x - this.motion.originWinX, y: fresh.rect.y - this.motion.originWinY,
-          width: fresh.rect.width, height: fresh.rect.height
-        }
-        this.motion.sourceLC = fresh.leftCorner
-        this.motion.sourceRC = fresh.rightCorner
-        this.enterFromOpen = this.motion.open
-        this.enterStartMs = Date.now()
-        this.enterDurMs = Math.max(150, this.motion.open * detailEntryMillis)
-        this.startClock()
-      } else {
-        this.startFallbackExit(0)
-      }
-      return
-    }
-    // 已完全展开：点击/侧滑提交统一退场。先确定当前场次来源落点（必要时底页露出前完成定位）。
-    this.motion.open = 1
-    this.prepareExitLanding(false)
+    this.prepareExitLanding(this.motion.mode === 'pull' || this.motion.mode === 'pullCancel')
   }
 
-  // 当前场次落点测量与「露出前定位」。
-  private prepareExitLanding(fromPull: boolean, allowReveal: boolean = true): void {
+  // 下拉已露出底页，只能使用眼前的落点。点按返回可在纸面遮挡期间预先露出相邻卡。
+  private prepareExitLanding(fromPull: boolean): void {
+    clearTimeout(this.pendingExitTimer)
     const film = this.currentFilm()
     if (!film) {
-      this.startFallbackExit(fromPull ? this.motion.pull : 0)
+      this.startFallbackExit(this.motion.pull)
       return
     }
-    let target = this.measureSource(film.record.id)
-    if (!target && allowReveal && this.canRevealSource(film)) {
-      // 底页仍被详情纸面盖住时立即无动画定位当前场次，并在测量后再播退场。
-      const ok = this.journal.revealSource(this.journal.originPage, film.record.id)
-      if (ok) {
-        const expectedSession = this.session
-        clearTimeout(this.pendingExitTimer)
-        const poll = (attempt: number): void => {
-          this.pendingExitTimer = setTimeout((): void => {
-            if (!this.alive || this.popScheduled || this.session !== expectedSession) { return }
-            // 等待期间若已通过其他路径（下拉松手/再次 Back/横翻后手势）进入退场，不再二次触发重置动画。
-            if (this.motion.mode === 'exitClick' || this.motion.mode === 'pullExit' || this.motion.mode === 'exitFallback') {
-              return
-            }
-            const cur = this.currentFilm()
-            if (!cur) {
-              this.startFallbackExit(fromPull ? this.motion.pull : 0)
-              return
-            }
-            if (cur.record.id !== film.record.id) {
-              // 预定位窗口内横翻切换了场次：按最新当前场次重新定位一次（最多一轮），保证落点与飞行场次一致。
-              if (allowReveal) {
-                this.prepareExitLanding(fromPull, false)
-              } else {
-                this.finishExitLanding(this.measureSource(cur.record.id), fromPull)
-              }
-              return
-            }
-            const reTarget = this.measureSource(film.record.id)
-            if (reTarget || attempt >= 6) {
-              this.finishExitLanding(reTarget, fromPull)
-            } else {
-              // 新行挂载晚于首帧测量时短间隔复测，避免过早落入 fallback 而丢掉当前场次落点。
-              poll(attempt + 1)
-            }
-          }, attempt === 0 ? 48 : 32)
-        }
-        poll(0)
-        return
-      }
-    }
-    this.finishExitLanding(target, fromPull)
-  }
-
-  private canRevealSource(film: Film): boolean {
+    const id = film.record.id
+    const target = this.measureSource(id)
     const prefix = this.journal.origin
-    if (prefix !== 'wall-' && prefix !== 'found-' && prefix !== 'visits-' && prefix !== 'venue-') { return false }
-    return this.journal.hasReveal(this.journal.originPage) && !!film && this.journal.byId.has(film.record.id)
+    const fromList = prefix === 'wall-' || prefix === 'found-' || prefix === 'visits-' || prefix === 'venue-'
+    if (target || fromPull || !fromList || !this.journal.revealSource(this.journal.originPage, id)) {
+      this.finishExitLanding(target, fromPull)
+      return
+    }
+
+    // 虚拟行可能晚于滚动请求挂载。测量完成后固定落点，交接期间不再移动列表。
+    const session = this.session
+    const measure = (attempt: number): void => {
+      this.pendingExitTimer = setTimeout((): void => {
+        if (!this.alive || this.popScheduled || this.session !== session || this.motion.exiting) { return }
+        const selected = this.journal.selected
+        const landing = this.measureSource(selected)
+        if (landing || selected !== id || attempt >= 6) {
+          this.finishExitLanding(landing, false)
+        } else {
+          measure(attempt + 1)
+        }
+      }, attempt === 0 ? 48 : 32)
+    }
+    measure(0)
   }
 
   private finishExitLanding(target: SourceTarget | undefined, fromPull: boolean): void {
     clearTimeout(this.pendingExitTimer)
     if (!this.alive || this.popScheduled) { return }
     const film = this.currentFilm()
-    if (fromPull || this.motion.pull > 0.001) {
-      if (!target) {
+    if (!target || !film) {
+      this.startFallbackExit(this.motion.pull)
+      return
+    }
+    if (!this.motion.flyVisible) {
+      const poster = this.measureDetailPosterLocal()
+      const safe = this.journal.insets
+      if (!posterWindowVisible(poster, this.motion.stageW, this.motion.stageH, safe.top, safe.bottom)) {
         this.startFallbackExit(this.motion.pull)
         return
       }
-      this.motion.target = target
-      this.motion.mode = 'pullExit'
-      this.motion.turn = Math.min(0.99, this.motion.pull)
-      this.exitFromValue = this.motion.pull
-      this.exitStartMs = Date.now()
-      this.exitDurMs = Math.max(110, (1 - this.exitFromValue) * detailGestureMillis)
-      // 退场期间隐藏来源海报，落位接近完成时先恢复原卡再移除详情。
-      if (film) { this.hideSource(this.journal.origin + film.record.id) }
-      this.startClock()
-      return
+      this.motion.posterLocal = poster
+      this.motion.flyFilm = film
+      this.motion.flyPage = this.motion.pagePos
+      this.motion.source = target
     }
-    if (!target || !film) {
-      this.startFallbackExit(0)
-      return
-    }
-    // 点击/系统侧滑退场：起点取当前屏幕上详情海报（或当前飞行封面）的位置，落点固定为目标来源矩形。
-    const startLocal = this.motion.flyVisible ? this.motion.flyRect() : this.measureDetailPosterLocal()
-    this.motion.flyFilm = film
-    this.motion.clickFlyStart = startLocal
-    this.motion.flyStartLC = this.motion.flyVisible ? this.motion.flyLeftCorner() : this.motion.pageCorner()
-    this.motion.flyStartRC = this.motion.flyVisible ? this.motion.flyRightCorner() : this.motion.pageCorner()
-    this.motion.flyVisible = true
-    this.motion.target = target
-    this.motion.pull = 0
     this.hideSource(this.journal.origin + film.record.id)
-    this.motion.mode = 'exitClick'
-    this.motion.clickExit = 0
-    this.exitFromValue = 0
+    if (!fromPull) {
+      this.animateOpen(0)
+      return
+    }
+    this.motion.target = target
+    this.motion.mode = 'pullExit'
+    this.motion.turn = this.motion.pull
+    this.exitFromValue = this.motion.pull
     this.exitStartMs = Date.now()
-    this.exitDurMs = detailExitMillis
+    this.exitDurMs = Math.max(110, (1 - this.exitFromValue) * detailGestureMillis)
     this.startClock()
   }
 
   private startFallbackExit(fromPull: number): void {
     clearTimeout(this.pendingExitTimer)
-    this.motion.beginPullSnapshot()
     this.motion.target = undefined
     this.motion.mode = 'exitFallback'
-    this.motion.flyVisible = false
+    this.motion.source = undefined
     this.releaseHidden()
     this.motion.pull = fromPull
     this.motion.turn = Math.min(0.99, fromPull)
@@ -1181,20 +835,12 @@ export struct Detail {
     this.startClock()
   }
 
-  private startPullCommit(): void {
-    if (this.motion.pull <= 0.001) {
-      this.motion.pull = 0
-      this.motion.mode = this.motion.open >= 1 ? 'open' : 'enter'
-      return
-    }
-    this.prepareExitLanding(true)
-  }
-
   // 顶部下拉跟踪：与内部纵向滚动和横翻通过方向判定及 gestureLock 互斥。
   private trackPullTouch(event: TouchEvent): void {
     const finger = event.changedTouches[0]
     if (!finger || !this.alive || this.journal.pages.length === 0) { return }
-    if (this.motion.isExiting()) { return }
+    if (this.motion.exiting) { return }
+    const now = Date.now()
 
     if (event.type === TouchType.Down) {
       if (this.gestureLock === 'swipe') { return }
@@ -1206,80 +852,82 @@ export struct Detail {
       this.pullStartX = finger.windowX
       this.pullStartY = finger.windowY
       this.pullLastY = finger.windowY
-      this.pullLastTime = Date.now()
+      this.pullLastTime = now
       this.pullVelocityY = 0
-      // 正在回弹途中再次抓住页面：从当前画面位移接着拉。
-      this.pullBaseOffset = this.motion.mode === 'pullCancel' ?
-        detailPullResistance * this.motion.pull / pullRange : 0
-      this.pullTotalVp = this.pullBaseOffset
       return
     }
     if (!this.pullTracking) { return }
-    if (event.type === TouchType.Move) {
+    const released = event.type === TouchType.Up
+    // 快速下滑的最后一段位移可能只出现在抬手事件里。
+    if (event.type === TouchType.Move || (released && finger.windowY !== this.pullLastY)) {
       const dy = finger.windowY - this.pullStartY
       const dx = finger.windowX - this.pullStartX
       if (!this.pullActive) {
         if (this.gestureLock === 'swipe') { this.pullTracking = false; return }
         if (dy > pullSlop && dy > Math.abs(dx) * 1.25) {
+          clearTimeout(this.pendingExitTimer)
           this.pullActive = true
           this.gestureLock = 'pull'
-          this.motion.beginPullSnapshot()
           this.pageAnimActive = false
-          // 入场中被下拉打断：冻结当前展开画面，整页随之跟手缩小下移。
+          // 在手势接管这一帧反解阻尼曲线，回弹中重抓不会丢掉已拉出的距离。
+          this.pullBaseOffset = detailPullResistance * this.motion.pull / (pullRange - this.motion.pull)
           this.motion.mode = 'pull'
           this.motion.turn = 1
-          this.motion.pull = 0
-          this.startClock()
-        } else if (Math.abs(dx) > dy * 1.3 && Math.abs(dx) > pullSlop) {
-          this.pullTracking = false
-          return
+          this.stopClock()
         } else {
+          if (released || dy < -pullSlop || (Math.abs(dx) > dy * 1.3 && Math.abs(dx) > pullSlop)) {
+            this.pullTracking = false
+          }
           return
         }
       }
-      const now = Date.now()
       const vy = (finger.windowY - this.pullLastY) / Math.max(1, now - this.pullLastTime) * 1000
       this.pullVelocityY = this.pullVelocityY * 0.4 + vy * 0.6
       this.pullLastY = finger.windowY
       this.pullLastTime = now
-      this.pullTotalVp = Math.max(0, this.pullBaseOffset + (finger.windowY - this.pullStartY))
-      this.motion.pull = clamp(pullRange * this.pullTotalVp / (this.pullTotalVp + detailPullResistance), 0, 0.98)
-      this.motion.mode = 'pull'
-      return
+      this.pullTotalVp = Math.max(0, this.pullBaseOffset + dy)
+      if (!this.journal.motionReduced) {
+        this.motion.pull = pullRange * this.pullTotalVp / (this.pullTotalVp + detailPullResistance)
+      }
+      if (!released) { return }
     }
     // Up / Cancel
     this.pullTracking = false
     if (!this.pullActive) { return }
     this.pullActive = false
     this.gestureLock = ''
-    const released = event.type === TouchType.Up
-    const commit = released &&
-      (this.pullTotalVp > detailPullThreshold || (this.pullTotalVp > pullSlop * 1.5 && this.pullVelocityY > pullCommitVelocity))
+    const flick = now - this.pullLastTime < 100 && this.pullVelocityY > pullCommitVelocity
+    const commit = released && (this.pullTotalVp > detailPullThreshold || (this.pullTotalVp > pullSlop * 1.5 && flick))
     if (commit) {
-      this.startPullCommit()
+      this.requestDismiss()
     } else {
       this.startPullCancel()
     }
   }
 
   private currentScrollerOffset(): number {
-    return this.motion.scrollTopOf(this.positionIndex)
+    return this.motion.scrollTopOf(this.journal.selected)
+  }
+
+  @Computed
+  get pageOffset(): number { return clamp(this.motion.pagePos, 0, Math.max(0, this.journal.pages.length - 1)) }
+
+  // 每页独立保留滚动位置，跨页时背景和状态栏沿相同方向过渡。
+  private scrollShade(distance: number): number {
+    const lo = Math.floor(this.pageOffset)
+    const hi = Math.ceil(this.pageOffset)
+    const a = this.motion.scrollTopOf(this.journal.pages[lo]?.record.id ?? '')
+    const b = this.motion.scrollTopOf(this.journal.pages[hi]?.record.id ?? '')
+    return lerp(Math.min(1, a / distance), Math.min(1, b / distance), this.pageOffset - lo)
   }
 
   // 横翻：基于单一 pagePos 的三页容器，手势、连翻、中途反向与退场共用同一状态源。
   private onPagePanStart(): void {
-    if (!this.alive || this.journal.pages.length <= 1 || this.motion.isExiting()) { return }
+    if (!this.alive || this.journal.pages.length <= 1 || this.motion.exiting || this.pullActive) { return }
+    clearTimeout(this.pendingExitTimer)
+    this.adjacentPages = 2
     this.gestureLock = 'swipe'
     this.pullTracking = false
-    if (this.pullActive || this.motion.pull > 0) {
-      this.pullActive = false
-      this.motion.pull = 0
-    }
-    // 展开中途横翻立即完成当前飞行交棒，保证新页海报立即正常显示。
-    if (this.motion.mode === 'enter' || this.motion.mode === 'pullCancel' || this.motion.flyVisible) {
-      this.motion.pull = 0
-      this.finishEntry()
-    }
     this.pageAnimActive = false
     this.pageDragStartPos = this.motion.pagePos
   }
@@ -1287,7 +935,8 @@ export struct Detail {
   private onPagePanUpdate(offsetX: number): void {
     if (this.gestureLock !== 'swipe') { return }
     const maxIdx = Math.max(0, this.journal.pages.length - 1)
-    const raw = this.pageDragStartPos - offsetX / Math.max(1, this.motion.stageW)
+    const edge = clamp(this.pageDragStartPos, 0, maxIdx)
+    const raw = edge + (this.pageDragStartPos - edge) / 0.32 - offsetX / this.motion.stageW
     let next = raw
     if (raw < 0) { next = raw * 0.32 }
     else if (raw > maxIdx) { next = maxIdx + (raw - maxIdx) * 0.32 }
@@ -1309,7 +958,7 @@ export struct Detail {
   }
 
   private animatePageTo(target: number): void {
-    if (target === this.motion.pagePos && !this.pageAnimActive) {
+    if (this.journal.motionReduced || (target === this.motion.pagePos && !this.pageAnimActive)) {
       this.motion.pagePos = target
       this.syncPageSelection()
       return
@@ -1329,8 +978,7 @@ export struct Detail {
     if (idx !== this.positionIndex) {
       // 换场立即释放旧场次被隐藏的来源卡片与飞行封面。
       if (this.motion.flyVisible || this.journal.lifting) {
-        this.motion.flyVisible = false
-        this.releaseHidden()
+        this.finishEntry()
       }
       this.positionIndex = idx
       this.journal.selected = pages[idx].record.id
@@ -1342,14 +990,16 @@ export struct Detail {
     if (total === 0) { return [] }
     const anchor = clamp(Math.round(this.motion.pagePos), 0, total - 1)
     const list: PageSlot[] = []
-    for (let i = anchor - 1; i <= anchor + 1; i++) {
-      if (i >= 0 && i < total) { list.push({ index: i, film: this.journal.pages[i] }) }
+    const first = this.adjacentPages > 1 ? Math.max(0, anchor - 1) : anchor
+    const last = this.adjacentPages > 0 ? Math.min(total - 1, anchor + 1) : anchor
+    for (let i = first; i <= last; i++) {
+      list.push({ index: i, film: this.journal.pages[i] })
     }
     return list
   }
 
   private detailClipShape(): PathShape | undefined {
-    const f = this.motion.frame()
+    const f = this.motion.frame
     if (!this.motion.ready) { return undefined }
     // 全屏且无圆角时不裁切，让投影和顶栏自由显示。
     const fullScreen = f.clipL <= 0.05 && f.clipT <= 0.05 && Math.abs(f.clipR - this.motion.stageW) <= 0.05 &&
@@ -1361,34 +1011,30 @@ export struct Detail {
 
   @Builder
   topActions() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      Column() {
-        if (this.journal.pages.length > 0 && !this.motion.contentGone() && this.motion.mode !== 'pullExit') {
-          DetailActions({
-            positionNumber: this.positionIndex + 1, total: this.journal.pages.length, reduced: this.journal.motionReduced,
-            goBack: (): void => this.requestDismiss(),
-            playFrom: (): void => {
-              if (!this.motion.isExiting()) { this.journal.play(0, this.journal.selected) }
-            },
-            share: (): void => {
-              if (!this.motion.isExiting()) { this.journal.share(this.journal.selected) }
-            },
-            edit: (): void => {
-              if (!this.motion.isExiting() && this.journal.pages[this.positionIndex]) {
-                this.journal.edit(this.journal.pages[this.positionIndex])
-              }
+    Column() {
+      if (this.journal.pages.length > 0) {
+        DetailActions({
+          positionNumber: this.positionIndex + 1, total: this.journal.pages.length, reduced: this.journal.motionReduced,
+          goBack: (): void => this.requestDismiss(),
+          playFrom: (): void => {
+            if (!this.motion.exiting) { this.journal.play(0, this.journal.selected) }
+          },
+          share: (): void => {
+            if (!this.motion.exiting) { this.journal.share(this.journal.selected) }
+          },
+          edit: (): void => {
+            if (!this.motion.exiting && this.journal.pages[this.positionIndex]) {
+              this.journal.edit(this.journal.pages[this.positionIndex])
             }
-          })
-        }
+          }
+        })
       }
-      .width('100%').padding(this.journal.insets.topAndSides)
-      .scale({ x: this.motion.frame().scaleX, y: this.motion.frame().scaleY, centerX: 0, centerY: 0 })
     }
-    .width('100%')
-    .translate({ x: this.motion.frame().tx, y: this.motion.frame().ty })
-    .opacity(this.motion.ready ? this.motion.infoAlpha() : 0)
-    .hitTestBehavior(this.motion.actionsVisible() ? HitTestMode.Default : HitTestMode.None)
-    .enabled(!this.motion.isExiting())
+    .width('100%').padding(this.journal.insets.topAndSides)
+    .scale({ x: this.motion.frame.scaleX, y: this.motion.frame.scaleY, centerX: 0, centerY: 0 })
+    .translate({ x: this.motion.frame.tx, y: this.motion.pull > 0 ? this.motion.frame.ty : 0 })
+    .opacity(this.motion.titleAlpha)
+    .hitTestBehavior(this.motion.actionsVisible ? HitTestMode.Default : HitTestMode.None)
   }
 
   build() {
@@ -1402,29 +1048,29 @@ export struct Detail {
               Stack() {}
                 .width(this.motion.stageW).height(this.motion.stageH)
                 .backgroundColor(paper)
-                .opacity(this.motion.paperOpacity())
+                .opacity(this.motion.frame.paperAlpha)
                 .shadow({
-                  radius: detailShadow * (1 - this.motion.paperOpacity()) + 12 * this.shadowStrength(),
+                  radius: detailShadow * (1 - this.motion.frame.paperAlpha) + 12 * this.shadowStrength(),
                   offsetY: 6 * this.shadowStrength(), color: '#22000000'
                 })
 
               // 翻页外的背景混色层（受同一圆角外框裁切）
-              DetailBackdrop({ journal: this.journal, motion: this.motion, pages: this.journal.pages })
+              DetailBackdrop({ motion: this.motion, pages: this.journal.pages, pageOffset: this.pageOffset,
+                shade: this.scrollShade(192) })
 
               // 翻页容器与顶栏共用纸面圆角外框裁切与透明度
-              if (!this.motion.contentGone()) {
+              if (this.journal.pages.length > 0) {
                 Stack({ alignContent: Alignment.TopStart }) {
                   Stack({ alignContent: Alignment.TopStart }) {
                     ForEach(this.visibleSlots(), (slot: PageSlot) => {
-                      DetailPageContent({ film: slot.film, journal: this.journal, motion: this.motion,
-                        pageIndex: slot.index, wide: this.wide,
-                        onScrollTop: (index: number, top: number): void => { this.motion.setScrollTop(index, top) } })
+                      DetailPageContent({ film: slot.film, journal: this.journal, motion: this.motion, wide: this.wide,
+                        onScrollTop: (id: string, top: number): void => { this.motion.setScrollTop(id, top) } })
                       .width(this.motion.stageW).height(this.motion.stageH).position({ x: 0, y: 0 })
                       .translate({ x: (slot.index - this.motion.pagePos) * this.motion.stageW, y: 0 })
                     }, (slot: PageSlot): string => slot.film.record.id)
                   }
                   .id('details').width('100%').height('100%').clip(true)
-                  .hitTestBehavior(this.motion.passThrough() ? HitTestMode.None : HitTestMode.Default)
+                  .hitTestBehavior(this.motion.exiting ? HitTestMode.None : HitTestMode.Default)
                   .parallelGesture(PanGesture({ direction: PanDirection.Horizontal, distance: 10 })
                     .onActionStart((): void => this.onPagePanStart())
                     .onActionUpdate((e: GestureEvent): void => this.onPagePanUpdate(e.offsetX))
@@ -1432,32 +1078,38 @@ export struct Detail {
                     .onActionCancel((): void => {
                       if (this.gestureLock === 'swipe') { this.gestureLock = ''; this.animatePageTo(this.positionIndex) }
                     }))
-                  .onTouch((e: TouchEvent): void => this.trackPullTouch(e))
                 }
                 .width('100%').height('100%')
-                .opacity(this.motion.contentAlpha())
+                .opacity(this.motion.frame.alpha)
+                Row().width('100%').height(this.journal.insets.top + 76).position({ x: 0, y: 0 })
+                  .linearGradient({ angle: 180, colors: [
+                    [paperTint(this.getUIContext(), 'FF'), 0], [paperTint(this.getUIContext(), 'DA'), .4],
+                    [paperTint(this.getUIContext(), '66'), .7], [paperTint(this.getUIContext(), '00'), 1]
+                  ] }).opacity(this.scrollShade(72) * this.motion.frame.paperAlpha).hitTestBehavior(HitTestMode.None)
               }
             }
             .width(this.motion.stageW).height(this.motion.stageH)
             .clipShape(this.detailClipShape())
-
-            // 飞行海报独立在纸面透明度与裁切之外，纸面淡出/裁切不误裁海报，下拉打断时仍随外层缩放平移。
-            FlyingPosterView({ motion: this.motion })
           }
           .width(this.motion.stageW).height(this.motion.stageH)
-          .scale({ x: this.motion.frame().scaleX, y: this.motion.frame().scaleY, centerX: 0, centerY: 0 })
+          .scale({ x: this.motion.frame.scaleX, y: this.motion.frame.scaleY, centerX: 0, centerY: 0 })
+
+          // 海报按实际显示框裁切，票根与详情宽高比不同时仍保持原图比例。
+          FlyingPosterView({ motion: this.motion })
         }
         .width(this.motion.stageW).height(this.motion.stageH)
-        .translate({ x: this.motion.frame().tx, y: this.motion.frame().ty })
+        .translate({ x: this.motion.frame.tx, y: this.motion.frame.ty })
         .opacity(this.motion.ready ? 1 : 0)
       }
       .width('100%').height('100%').id('detailStage')
-      .hitTestBehavior(this.motion.passThrough() ? HitTestMode.None : HitTestMode.Default)
+      .hitTestBehavior(this.motion.exiting ? HitTestMode.None : HitTestMode.Default)
       .onAreaChange((oldArea: Area, area: Area): void => { this.onStageArea(area) })
     }
     .title({ builder: this.topActions, height: this.journal.insets.top + 60 }, floatingTitle)
     .hideBackButton(true).mode(NavDestinationMode.DIALOG).backgroundColor(Color.Transparent)
-    .hitTestBehavior(this.motion.passThrough() ? HitTestMode.None : HitTestMode.Default)
+    .attributeModifier(new PageFocus(this.journal.openForms > 0))
+    .hitTestBehavior(this.motion.exiting ? HitTestMode.None : HitTestMode.Default)
+    .onTouch((e: TouchEvent): void => this.trackPullTouch(e))
     .onBackPressed((): boolean => { this.requestDismiss(); return true })
     .onWillDisappear((): void => {
       clearTimeout(this.pendingExitTimer)
@@ -1470,7 +1122,7 @@ export struct Detail {
   }
 
   private shadowStrength(): number {
-    const f = this.motion.frame()
+    const f = this.motion.frame
     return clamp(f.elevation / detailShadow, 0, 1)
   }
 }

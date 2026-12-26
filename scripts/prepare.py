@@ -51,6 +51,7 @@ for variant, mode in (("base", "light"), ("dark", "dark")):
     element(variant, "color", {
         "white": "#FFFFFF", "remove": "#D84536", "start_window_background": colors["background"], "paper": colors["background"],
         "map_tint": ("#52" if mode == "light" else "#8A") + colors["surface"][1:],
+        "float_fill": "#80" + colors["surface"][1:],
         "surface": colors["surface"], "ink": colors["ink"], "muted": colors["muted"],
         "accent": colors["accent"], "amber": tokens["amber"], "line": line,
         "on_accent": "#FFFFFF" if mode == "light" else colors["background"],
