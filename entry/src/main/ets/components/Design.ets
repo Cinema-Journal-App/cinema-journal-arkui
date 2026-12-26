@@ -31,7 +31,7 @@ export class PageFocus implements AttributeModifier<CommonAttribute> {
   }
 }
 
-// 系统材质需要挂在 Navigation 或 NavDestination 的标题栏里。
+// 标题栏的系统材质保留系统反色能力。
 export class TitleMaterial implements AttributeModifier<CommonAttribute> {
   private readonly reduced: boolean
   private readonly tint?: ResourceColor
@@ -70,6 +70,35 @@ export class MediaMaterial implements AttributeModifier<CommonAttribute> {
   applyNormalAttribute(target: CommonAttribute): void {
     target.backgroundColor('#800D0C0B').backgroundBlurStyle(BlurStyle.Thin, { colorMode: ThemeColorMode.DARK })
       .borderWidth(0.8).borderColor('#2EFFFFFF').shadow({ radius: 14, offsetY: 4, color: '#33000000' })
+  }
+}
+
+export function supportsPlaybackGlass(): boolean {
+  if (deviceInfo.apiAvailable('26.0.0')) { return uiMaterial.isImmersiveMaterialSupported() }
+  return false
+}
+
+// 放映底栏始终使用白色图标和琥珀色选中态，避免换片时图标跟随背景反色。
+export class PlaybackMaterial implements AttributeModifier<TabsAttribute> {
+  private readonly reduced: boolean
+
+  constructor(reduced: boolean) {
+    this.reduced = reduced
+  }
+
+  applyNormalAttribute(target: TabsAttribute): void {
+    if (deviceInfo.apiAvailable('26.0.0')) {
+      // 五个 44 vp 按键与分隔线，留出悬浮栏的左右内边距。
+      const width = 260
+      target.width(width).barFloatingStyle({
+        barWidth: { smallBarWidth: width, mediumBarWidth: width, largeBarWidth: width },
+        barSideMargin: 0, barBottomMargin: 0, maskHeight: 0, maskColor: Color.Transparent,
+        systemMaterial: new uiMaterial.ImmersiveMaterial({
+          style: uiMaterial.ImmersiveStyle.THIN, materialColor: '#700D0C0B', colorInvert: false,
+          interactive: !this.reduced, lightEffect: this.reduced ? null : {}
+        })
+      })
+    }
   }
 }
 

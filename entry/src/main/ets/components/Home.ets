@@ -283,7 +283,9 @@ export struct Home {
         .shadow({ radius: 18, offsetY: 6, color: isDark(this.getUIContext()) ? '#59D97706' : '#59C8610B' })
         .scale({ x: this.addPress ? 0.91 : 1, y: this.addPress ? 0.91 : 1 })
         .animation({ duration: 180, curve: Curve.EaseOut })
-        .position({ right: 20, bottom: this.journal.insets.bottom + 16 })
+        // 右边距对齐物理像素，放映结束恢复系统栏时保持按钮位置不变。
+        .position({ right: `${Math.round(this.getUIContext().vp2px(this.journal.insets.right + 20))}px`,
+          bottom: this.journal.insets.bottom + 16 })
         .id('add').accessibilityText('新增记录')
         .onTouch((e: TouchEvent): void => {
           if (e.type === TouchType.Down) { this.addPress = !this.journal.motionReduced }

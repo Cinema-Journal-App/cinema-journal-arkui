@@ -57,8 +57,7 @@ export class Journal {
   @Trace appearance: string = themeNames[0]
   @Trace tickets: boolean = false
   @Trace posterColumns: PosterColumns = { compact: 0, wide: 0 }
-  @Trace reduced: boolean = false
-  @Trace systemReduced: boolean = false
+  @Trace motionReduced: boolean = false
   @Trace overlayCover: boolean = false
   @Trace activeRoute: string = ''
   @Trace detailOpening: boolean = false
@@ -67,9 +66,6 @@ export class Journal {
   @Trace navHeightVp: number = 0
   readonly insets: WindowInsets = new WindowInsets()
   readonly frames: MotionClock = new MotionClock()
-
-  @Computed
-  get motionReduced(): boolean { return this.reduced || this.systemReduced }
 
   @Computed
   get largeWindow(): boolean { return this.insets.largeWindow }
@@ -152,7 +148,7 @@ export class Journal {
   }
 
   @Trace selectedCinema: string = ''
-  readonly locator: PlaceSearch
+  @Trace readonly locator: PlaceSearch
   venueTask?: VenueTask
   posterTitle: string = ''
   titleNames: string[] = []
@@ -198,14 +194,13 @@ export class Journal {
         wide: this.prefs.getSync('widePosterColumns', 0) as number
       }
       this.appearance = this.prefs.getSync('appearance', themeNames[0]) as string
-      this.reduced = this.prefs.getSync('reduced', false) as boolean
       this.frames.setFull(this.prefs.getSync('preferFullRefreshRate', false) as boolean)
     } catch {
       console.warn('无法读取显示偏好，使用默认布局')
     }
     try {
-      this.systemReduced = accessibility.isAnimationReduceEnabledSync()
-      this.animReduceCallback = (enabled: boolean): void => { this.systemReduced = enabled }
+      this.motionReduced = accessibility.isAnimationReduceEnabledSync()
+      this.animReduceCallback = (enabled: boolean): void => { this.motionReduced = enabled }
       accessibility.onAnimationReduceStateChange(this.animReduceCallback)
     } catch {
       console.warn('无法读取系统减少动态效果状态')
@@ -248,11 +243,6 @@ export class Journal {
       wide: wide ? count : this.posterColumns.wide
     }
     this.remember(wide ? 'widePosterColumns' : 'posterColumns', count)
-  }
-
-  toggleMotion(): void {
-    this.reduced = !this.reduced
-    this.remember('reduced', this.reduced)
   }
 
   preferFullRefreshRate(on: boolean): void {

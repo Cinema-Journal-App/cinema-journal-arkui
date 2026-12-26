@@ -21,15 +21,15 @@ hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.harmony -a EntryAbility
 
 - `EntryAbility` 开启全屏布局。`model/WindowLayout.ets` 监听系统栏、挖孔、导航条和键盘的避让区，将像素换算为 vp。键盘弹出时，窗口缩至键盘上沿，表单停止额外预留手势区。首页、详情和地图铺满窗口，工具栏和浮动按钮单独避让。放映期间隐藏系统栏，回到片库后恢复主题配色和控件位置。
 - 应用以 API 26 为目标，最低支持 API 23。`entry/src/main/module.json5` 开启[系统沉浸光感](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/arkts-immersive-light-sense-enable/)。设备支持时，首页、详情、搜索、统计、片名和地图通过[原生标题栏](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/arkts-immersive-light-sense-component-adaptation/)使用薄材质，更多菜单由弹窗绘制厚材质。其他设备使用主题底色。「减少动态效果」保留材质，关闭额外交互光效。
-- `components/Design.ets` 的 `FloatingMaterial` 用于搜索框、表单按钮、年份滑块和地图切换键。浮层使用半透明主题底色与局部磨砂。原图查看和放映控件共用深色的 `MediaMaterial`。原图双击以触点为中心缩放，捏合或拖动可接管当前画面。
+- `components/Design.ets` 的 `FloatingMaterial` 用于搜索框、表单按钮、年份滑块和地图切换键。浮层使用半透明主题底色与局部磨砂。放映底部的播放键组位于横向 `Tabs` 的底栏内，支持[沉浸光感](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/arkts-immersive-light-sense-component-adaptation/)的设备使用深色系统材质，白色图标和琥珀色选中态固定。其余设备和原图查看使用深色的 `MediaMaterial`。原图双击以触点为中心缩放，捏合或拖动可接管当前画面。
 - `entry/src/main/ets/pages/Index.ets` 管理导航、启动错误与跨日刷新。`model/Journal.ets` 管理编辑、详情范围和 6 秒撤销。`model/Library.ets` 在 TaskPool 调用 N-API，对快照执行读写、准备和提交。成功写入应用私有目录的 `snapshot.json` 后再更新界面。
 - `components/Home.ets` 和 `model/HomeFeed.ets` 按扣除安全区后的可用宽度排版。小于 600 vp 时可选自动或 2 到 4 列，达到 600 vp 时可选自动或 3 到 8 列。两套选择只保存在本机。窗口变窄或字号变大时，按可容纳列数显示，空间恢复后重新使用原设置。重排保留首个可见场次和行偏移，详情打开期间优先保留当前场次。
 - `components/SearchPage.ets` 和首页共用 `TileLayout`，以 `Repeat` 按可见范围加载结果。`model/Discovery.ets` 通过 TaskPool 搜索和计算片名建议。点首页「部电影」打开 `Titles`，可预览、纠错和恢复忽略项。
-- `FormSheet` 统一处理表单的进退场。手机上全屏表单从底部进出，宽屏表单居中淡入淡出，嵌套时共用一层遮罩。普通子页从侧面进出。「减少动态效果」关闭这两类转场。
-- `StatsPage` 点选年份时同步切换标签和正文，横滑翻页和窗口缩放时保持选中年份可见。页面按年份创建，按可见范围排版榜单和日历。`model/Statistics.ets` 在 TaskPool 调用 Rust 的 `computeStats`，按榜单中各影院的最近观影日期选取标识。影院、二刷榜和具体日期都可下钻。
+- `FormSheet` 统一处理表单的进退场。手机上全屏表单从底部进出，宽屏表单居中淡入淡出，嵌套时共用一层遮罩。普通子页从侧面进出。应用跟随鸿蒙的「减少动态效果」设置，开启时跳过这两类转场。
+- `StatsPage` 点选年份时直接跳到目标页。横滑超过半页就预选相邻年份，松手后以实际落页为准。窗口缩放时保持选中年份可见。页面按年份创建，按可见范围排版榜单和日历。`model/Statistics.ets` 在 TaskPool 调用 Rust 的 `computeStats`，按榜单中各影院的最近观影日期选取标识。影院、二刷榜和具体日期都可下钻。
 - `ShareArt` 在离屏画布排版，`Share` 使用 Image Kit 输出 1200 像素宽的 PNG。切换样式保留预览位置，横竖版按各自宽高比交接。当前图片解码后启用 SaveButton 和 Share Kit，保存与分享使用预览中的同一文件。
-- `Detail` 和 `TicketMotion` 以场次海报框为基准，同步缩放背景和海报。票根先撕开副券，封面按实时宽高比裁切。首页和详情的标题栏按钮在原位切换，页码随手势淡出。正文、影片资料和相邻页分帧排版。左缘 36 vp 内右滑返回，其他位置横滑翻页。详情展开时也能下拉，正文滚动后仍可从顶部下拉。收回时跟踪原海报，落点不可见时在原处淡出。「减少动态效果」直接切换页面。
-- `model/MotionClock.ets` 为详情和放映共用显示时钟。默认在动画结束后停止请求。支持高刷新率的设备可在「设置 → 高级」选择尽可能跑满屏幕最高刷新率，前台持续请求，后台暂停。设置页显示的是时钟回调频率，系统根据设备状态调节实际刷新率。
+- `Detail` 和 `TicketMotion` 以场次海报框为基准，同步缩放背景和海报。票根先撕开副券，封面按实时宽高比裁切。首页和详情的标题栏按钮在原位切换，页码随手势淡出。正文、影片资料和相邻页分帧排版。左缘 36 vp 内右滑返回，其他位置横滑翻页。详情展开时也能下拉，正文滚动后仍可从顶部下拉。收回时跟踪原海报，落点不可见时在原处淡出。系统开启「减少动态效果」时直接切换页面。
+- `model/MotionClock.ets` 为详情和放映共用显示时钟。转场按前台显示帧的时间戳推进，默认在动画结束后停止请求。支持高刷新率的设备可在「设置 → 高级」选择尽可能跑满屏幕最高刷新率，前台持续请求，后台暂停。设置页采样显示时钟的回调频率，实际屏幕刷新率由系统调节。
 - `ScreeningPage` 仅在前台放映时计时、保持常亮。键盘和触摸共用当前放映位置。翻面按实际转角切换海报和票根，再次点按从当前角度折返。放映和详情按横向滑动距离混合相邻海报的背景色。
 - `FilmSection` 显示影片资料和评分，点海报进入 `PosterChooser`。`FilmCatalog` 在应用缓存目录保留海报与资料。自动搜索最多并发 3 次，提交前对照最新片库保留手选结果。
 - 片库可离线编辑。`model/Accounts.ets` 用 [Asset Store Kit](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/asset-js-add) 分开存储同步配置、影片服务与各识票服务的 Key，`journal` 偏好保存非敏感设置和上次同步时间。`model/Transfer.ets` 通过 [DocumentViewPicker](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-file-picker) 选择文件，在 TaskPool 解析预览、合并或替换、写入备份。
@@ -55,13 +55,13 @@ hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.harmony -a EntryAbility
 
 ## 界面测试
 
-设置上面的 `OHOS_DEVICE` 后执行 `scripts/test-ui.sh`。10 项 UiTest 测试使用 `app.yingjian.harmony.uitest`，分别覆盖新增和连续录入、删除撤销、编辑翻页、布局持久化、校正数据保留、读取保护、写入重试、按月直达、跳年与布局定位，以及日期和票价的无障碍标签。设备使用中文界面，标签测试通过 `hidumper` 读取 ArkUI 窗口树。调试测试包用 ArkUI 的 `TextInputController` 输入片名，主应用保留系统输入法。
+设置上面的 `OHOS_DEVICE` 后执行 `scripts/test-ui.sh`。UiTest 使用 `app.yingjian.harmony.uitest`，覆盖新增和连续录入、删除撤销、编辑翻页、展开中下拉和侧滑返回、海报列数与布局持久化、校正数据保留、读取保护、写入重试、按月直达、跳年与布局定位，以及日期和票价的无障碍标签。设备使用中文界面，标签测试通过 `hidumper` 读取 ArkUI 窗口树。调试测试包用 ArkUI 的 `TextInputController` 输入片名，主应用保留系统输入法。
 
 `scripts/test-ui.sh --data` 运行备份、密钥和同步专项测试。每个用例重新安装独立的 `app.yingjian.harmony.data`，通过 hdc 转发到本机临时网盘。样本从该包的 filesDir 读写，在原生表单执行确认、保存、重新打开和同步。专项包的「另存样本」和「回读文件」可通过系统选择器与主应用交换文件。发布包只含正常的文件选择入口。
 
 `scripts/test-ui.sh --discovery` 验证组合搜索、长列表返回、范围内翻页和编辑、原图筛选、手动换图、过期缓存、错误 Key 复测与片名迁移。该命令复用 `.data` 专项包，影片和图片请求由 `scripts/DeviceFilms.ets` 读取[本机样本](https://github.com/Cinema-Journal-App/cinema-journal-core/tree/main/fixtures/discovery)。主应用使用 Remote Communication Kit。
 
-`scripts/test-ui.sh --review` 使用 `.data` 独立包验证年份切换、币种统计、趋势、制式、影院、二刷、按日下钻、六种分享图、长票、海报墙、键盘放映、前后台计时与常亮。测试需要能执行 `hidumper` 的设备。
+`scripts/test-ui.sh --review` 使用 `.data` 独立包验证快速点选年份、横滑时的标签高亮、币种统计、趋势、制式、影院、二刷、按日下钻、六种分享图、长票、海报墙、键盘放映、前后台计时与常亮。测试需要能执行 `hidumper` 的设备。
 
 `scripts/test-ui.sh --cinemas` 复用 `.data` 测试包。覆盖院线与城市筛选、同城并入、批量改名与迁移、补填缺项、地图联动、离线落点、四城导出和接收 Android 密文后恢复自动匹配。该包用固定图片和共享核心的 Photon 响应验证地图切换、图块与标记同步移动、校正坐标和偏好留存。联网图块和华为授权另行复验。
 

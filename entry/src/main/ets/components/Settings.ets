@@ -127,7 +127,7 @@ export struct SettingsPanel {
               }
             }.panelCard()
             if (this.journal.frames.maximum > 60) {
-              PanelHint({ caption: '默认只在动画期间请求高刷新率。开启后会在前台持续请求最高刷新率，耗电量增加，切到后台自动暂停。实际帧率由系统调节。' })
+              PanelHint({ caption: '默认在详情转场和放映切换时请求高刷新率。开启后在前台持续请求最高刷新率，耗电量增加，切到后台自动暂停。回调频率表示系统提供的绘制机会，实际画面帧率可能更低。' })
             }
             PanelHeading({ caption: '关于' })
             Column() {

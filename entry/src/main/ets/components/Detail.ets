@@ -1,4 +1,4 @@
-import { PathShape } from '@kit.ArkUI'
+import { PathShape, RectShape } from '@kit.ArkUI'
 import { common } from '@kit.AbilityKit'
 import { Film } from '../model/Library'
 import { Journal } from '../model/Journal'
@@ -128,10 +128,10 @@ export class DetailMotion {
   }
 
   @Computed
-  get ticketReady(): boolean { return this.open >= 0.08 }
+  get ticketReady(): boolean { return this.open >= 0.48 }
 
   @Computed
-  get factsReady(): boolean { return this.open >= 0.32 }
+  get factsReady(): boolean { return this.open >= 0.91 }
 
   @Computed
   get infoEntry(): number { return easeInOutCurve(segment(this.open, 0.58, 0.98)) }
@@ -593,7 +593,7 @@ export struct Detail {
     this.motion.open = 0
     this.liftDelay = src?.kind === 'ticket' ? ticketLiftMillis : 0
     this.enterDurMs = src?.kind === 'ticket' ? ticketEntryMillis : detailEntryMillis
-    this.enterStartMs = Date.now()
+    this.enterStartMs = this.journal.frames.timeMs
     this.startClock()
   }
 
@@ -670,7 +670,7 @@ export struct Detail {
     this.cancelFromX = this.motion.dragX
     this.cancelFromY = this.motion.dragY
     this.cancelFromClose = this.motion.close
-    this.cancelStartMs = Date.now()
+    this.cancelStartMs = this.journal.frames.timeMs
     this.startClock()
   }
 
@@ -689,10 +689,10 @@ export struct Detail {
 
   private onFrame(): void {
     if (!this.alive || this.session !== this.journal.detailSession) { return }
-    const now = Date.now()
+    const now = this.journal.frames.timeMs
 
-    // 正文淡入后分帧预排相邻页，提前横滑时直接挂载。
-    if (this.adjacentPages < 2 && !this.motion.exiting && this.motion.open >= (this.adjacentPages ? 0.95 : 0.84)) {
+    // 海报到位后分帧预排相邻页，提前横滑时由手势直接挂载。
+    if (this.adjacentPages < 2 && !this.motion.exiting && this.motion.open >= (this.adjacentPages ? 0.997 : 0.987)) {
       this.adjacentPages++
     }
 
@@ -830,7 +830,7 @@ export struct Detail {
     clearTimeout(this.pendingExitTimer)
     this.motion.target = target
     this.motion.mode = 'exit'
-    this.exitStartMs = Date.now()
+    this.exitStartMs = this.journal.frames.timeMs
     this.exitFromClose = this.motion.close
     this.exitFromTear = this.journal.tearProgress
     this.exitDurMs = Math.max(50, (detailExitMillis - 100 * this.motion.pull) *
@@ -991,7 +991,7 @@ export struct Detail {
     }
     this.pageFrom = this.motion.pagePos
     this.pageTo = target
-    this.pageStartMs = Date.now()
+    this.pageStartMs = this.journal.frames.timeMs
     this.pageDurMs = Math.max(160, Math.min(360, 260 * Math.abs(target - this.pageFrom) + 120))
     this.pageAnimActive = true
     this.startClock()
@@ -1025,13 +1025,17 @@ export struct Detail {
     return list
   }
 
-  private detailClipShape(): PathShape | undefined {
+  private detailClipShape(): RectShape | PathShape | undefined {
     const f = this.motion.frame
     if (!this.motion.ready) { return undefined }
     // 全屏且无圆角时不裁切，让投影和顶栏自由显示。
     const fullScreen = f.clipL <= 0.05 && f.clipT <= 0.05 && Math.abs(f.clipR - this.motion.stageW) <= 0.05 &&
       Math.abs(f.clipB - this.motion.stageH) <= 0.05 && f.localCornerLX < 0.05 && f.localCornerRX < 0.05
     if (fullScreen) { return undefined }
+    if (f.localCornerLX === f.localCornerRX) {
+      return new RectShape({ width: f.clipR - f.clipL, height: f.clipB - f.clipT,
+        radiusWidth: f.localCornerLX, radiusHeight: f.localCornerLY }).offset({ x: f.clipL, y: f.clipT })
+    }
     return roundedRectShape(this.getUIContext(), f.clipL, f.clipT, Math.max(f.clipL + 1, f.clipR), Math.max(f.clipT + 1, f.clipB),
       f.localCornerLX, f.localCornerLY, f.localCornerRX, f.localCornerRY)
   }

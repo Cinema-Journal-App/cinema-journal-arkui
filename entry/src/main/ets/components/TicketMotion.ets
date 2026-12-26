@@ -186,11 +186,16 @@ export function resolveSourceTarget(
   }
   if (!foundParent) { return undefined }
 
-  const size = node.getMeasuredSize()
-  const pos = node.getPositionToWindowWithTransform()
-  const rect: RectVp = {
-    x: pos.x, y: pos.y,
-    width: ui.px2vp(size.width), height: ui.px2vp(size.height)
+  // 按下时卡片仍在缩放，用两个角的窗口坐标还原当前显示尺寸。
+  let rect: RectVp
+  try {
+    const size = node.getMeasuredSize()
+    const pos = node.convertPositionToWindow({ x: 0, y: 0 })
+    const end = node.convertPositionToWindow({ x: ui.px2vp(size.width), y: ui.px2vp(size.height) })
+    rect = { x: pos.x, y: pos.y, width: end.x - pos.x, height: end.y - pos.y }
+  } catch {
+    // 来源行已经移出布局，沿用无落点时的淡出。
+    return undefined
   }
   if (!sourceTargetUsable(rect, winW, winH, insets.top, insets.bottom) ||
     !posterWindowVisible(rect, winW, winH, insets.top, insets.bottom)) {
@@ -225,7 +230,8 @@ export function roundedRectShape(
   const ly = clampR(cornerLY, height / 2)
   const rx = clampR(cornerRX, width / 2)
   const ry = clampR(cornerRY, height / 2)
-  const n = (v: number): string => (Math.round(ui.vp2px(v) * 10) / 10).toString()
+  const density = ui.vp2px(1)
+  const n = (v: number): string => (Math.round(v * density * 10) / 10).toString()
   const commands = `M${n(l + lx)} ${n(t)} ` +
     `L${n(r - rx)} ${n(t)} A${n(rx)} ${n(ry)} 0 0 1 ${n(r)} ${n(t + ry)} ` +
     `L${n(r)} ${n(b - ry)} A${n(rx)} ${n(ry)} 0 0 1 ${n(r - rx)} ${n(b)} ` +

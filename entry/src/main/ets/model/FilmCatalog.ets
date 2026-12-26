@@ -286,6 +286,8 @@ async function fetchImage(path: string, name: string): Promise<string> {
 
 export async function coverImage(cacheDir: string, path: string, pixels: number, show: (src: string) => void): Promise<void> {
   if (!path.startsWith('/') || path.slice(1).includes('/')) { return }
+  const ready = uriCache.get(pixels + ':' + path)
+  if (ready) { show(ready); return }
   const base = cacheDir + '/Posters/'
   const name = 'w' + pixels + path
   const file = base + name

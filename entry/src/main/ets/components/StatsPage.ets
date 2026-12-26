@@ -31,6 +31,7 @@ export struct StatsPage {
   @Local fontScale: number = 1
   @Local spend: boolean = false
   private tabs: Scroller = new Scroller()
+  private pager: SwiperController = new SwiperController()
 
   @Computed
   get years(): number[] {
@@ -48,13 +49,19 @@ export struct StatsPage {
 
   @Monitor('journal.library')
   reset(): void {
-    if (this.active >= this.years.length) { this.active = 0 }
+    if (this.active >= this.years.length) { this.choose(0) }
   }
 
-  private move(i: number): void {
-    if (i === this.active) { return }
+  private highlight(i: number): void {
+    if (i === this.active || i < 0 || i >= this.years.length) { return }
     this.active = i
     this.tabs.scrollToIndex(i, false, ScrollAlign.AUTO)
+  }
+
+  private choose(i: number): void {
+    // 点选直接跳到目标年。横滑预览只更新高亮，避免反向驱动翻页。
+    this.highlight(i)
+    this.pager.changeIndex(i, false)
   }
 
   @Builder
@@ -69,18 +76,18 @@ export struct StatsPage {
         if (this.years.length > 1) {
           Row() {
             List({ scroller: this.tabs, space: yearGap }) {
-              Repeat<number>(this.years).each((tab: RepeatItem<number>) => {
+              ForEach(this.years, (year: number, i: number) => {
                 ListItem() {
-                  Text(tab.item ? tab.item + ' 年' : '全部年份')
-                    .fontColor(this.active === tab.index ? '#211806' : ink)
+                  Text(year ? year + ' 年' : '全部年份')
+                    .fontColor(this.active === i ? '#211806' : ink)
                     .fontSize(yearFont).fontWeight(FontWeight.Medium).maxLines(1).textAlign(TextAlign.Center)
                     .width(this.yearWidth).lineHeight(yearLine).padding({ top: 7, bottom: 7 })
-                    .backgroundColor(this.active === tab.index ? amber : surface)
+                    .backgroundColor(this.active === i ? amber : surface)
                     .borderRadius(24).border({ color: line, width: .7 })
-                    .focusable(true).accessibilitySelected(this.active === tab.index).id('stats-' + tab.item)
-                    .onClick((): void => this.move(tab.index!))
+                    .focusable(true).accessibilitySelected(this.active === i).id('stats-' + year)
+                    .onClick((): void => this.choose(i))
                 }
-              }).key((year: number): string => year.toString())
+              }, (year: number, i: number): string => year + '-' + i)
             }.width('100%').height(34 + this.fontScale * yearLine).id('statsYears')
             .listDirection(Axis.Horizontal).alignListItem(ListItemAlign.Center)
             .scrollSnapAlign(ScrollSnapAlign.START).scrollBar(BarState.Off)
@@ -90,13 +97,18 @@ export struct StatsPage {
             })
           }.width('100%').constraintSize({ maxWidth: statsWidth }).padding({ left: statsMargin, right: statsMargin })
           Divider().color(line)
-          Swiper() {
+          Swiper(this.pager) {
             Repeat<number>(this.years).each((page: RepeatItem<number>) => {
               StatsBody({ journal: this.journal, year: page.item, wide: this.span >= 720 * this.fontScale,
                 fontScale: this.fontScale, spend: this.spend, changeMetric: (spend: boolean): void => { this.spend = spend } })
             }).key((y: number): string => y.toString()).virtualScroll({ reusable: false })
-          }.loop(false).index(this.active).cachedCount(1).indicator(false).duration(this.journal.motionReduced ? 0 : 200)
-          .width('100%').layoutWeight(1).id('statsPager').onChange((index: number): void => this.move(index))
+          }.loop(false).cachedCount(1).indicator(false).duration(this.journal.motionReduced ? 0 : 200)
+          .width('100%').layoutWeight(1).id('statsPager')
+          .onGestureSwipe((index: number, e: SwiperAnimationEvent): void => {
+            if (this.span > 0) { this.highlight(index - Math.round(e.currentOffset / this.span)) }
+          })
+          .onAnimationStart((_from: number, to: number): void => this.highlight(to))
+          .onChange((index: number): void => this.highlight(index))
         } else {
           Text('记下第一场电影后，这里会汇总你的场次、花费与偏好').padding(24).fontColor(muted)
         }

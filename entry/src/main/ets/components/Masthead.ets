@@ -193,9 +193,6 @@ export struct Toolbar {
           this.closeAnd((): void => this.journal.changeTheme(themeNames[idx]))
         } })
     }.width('100%').justifyContent(FlexAlign.Center).padding({ bottom: 4 })
-    this.menuRow($r('sys.symbol.film'), '减少动态效果', 'reduceMotion', this.journal.reduced, false, (): void => {
-      this.closeAnd((): void => this.journal.toggleMotion())
-    })
     this.menuDivider()
     this.menuRow($r('sys.symbol.gearshape'), '设置', 'menuSettings', false, false, (): void => {
       this.closeAnd((): void => this.journal.panel('settings'))

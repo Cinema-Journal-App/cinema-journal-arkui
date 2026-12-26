@@ -32,6 +32,8 @@ export struct CoverImage {
     }
     const host = this.getUIContext().getHostContext() as common.UIAbilityContext
     this.source = cachedCoverUri(host.cacheDir, this.path, this.pixels)
+    // 飞行层沿用起点已有的封面，清晰大图由下方详情页加载。
+    if (this.inFlight && this.source) { return }
     coverImage(host.cacheDir, this.path, this.pixels, (uri: string): void => {
       if (job === this.job && uri && uri !== this.source) { this.source = uri }
     })

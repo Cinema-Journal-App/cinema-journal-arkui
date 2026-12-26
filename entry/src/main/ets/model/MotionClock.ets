@@ -7,6 +7,9 @@ export class MotionClock {
   @Trace maximum: number = 60
   @Trace full: boolean = false
   @Trace measured: number = 0
+  // 只累计前台绘制帧的时间。布局和解码推迟回调时，仍沿用那一帧的 VSYNC。
+  timeMs: number = 0
+  private previousFrame: number = 0
   private clock?: displaySync.DisplaySync
   private listeners: Set<() => void> = new Set<() => void>()
   private active: boolean = false
@@ -76,6 +79,7 @@ export class MotionClock {
       this.clock.start()
     } else {
       this.clock?.stop()
+      this.previousFrame = 0
       this.sampleStart = 0
     }
     this.running = needed
@@ -88,7 +92,15 @@ export class MotionClock {
   }
 
   private tick = (info: displaySync.IntervalInfo): void => {
-    if (this.listeners.size) { this.listeners.forEach((listener: () => void): void => listener()) }
+    const stamp = info.timestamp
+    if (this.listeners.size) {
+      const interval = (info.targetTimestamp - stamp) / 1e6
+      const elapsed = this.previousFrame ? (stamp - this.previousFrame) / 1e6 : interval
+      // 一次布局占满多帧时，不在下一帧跳过整段转场。低刷新率仍按系统给出的帧间隔走。
+      this.timeMs += Math.max(0, Math.min(elapsed, Math.max(1000 / 60, interval)))
+      this.listeners.forEach((listener: () => void): void => listener())
+    }
+    this.previousFrame = this.running ? stamp : 0
     if (!this.sampling || !this.full) { return }
     if (!this.sampleStart) {
       this.sampleStart = info.timestamp

@@ -4,7 +4,7 @@ import { KeyCode } from '@kit.InputKit'
 import { styleBars } from '../model/WindowLayout'
 import { Journal } from '../model/Journal'
 import { Film } from '../model/Library'
-import { amber, iconColor, MediaMaterial, mono, paper, themeColor, PageFocus } from './Design'
+import { amber, iconColor, MediaMaterial, mono, paper, themeColor, PageFocus, PlaybackMaterial, supportsPlaybackGlass } from './Design'
 import { backdropIndices, Poster, CoverImage, PrintBadge } from './Poster'
 import { Barcode, Perforation, TicketTags } from './Ticket'
 
@@ -319,7 +319,7 @@ export struct ScreeningPage {
 
   private startPosClock(): void {
     if (this.clockRunning) { return }
-    this.lastTickMs = Date.now()
+    this.lastTickMs = this.journal.frames.timeMs
     this.journal.frames.start(this.frameCb)
     this.clockRunning = true
   }
@@ -334,10 +334,10 @@ export struct ScreeningPage {
 
   private onPosFrame(): void {
     if (!this.clockRunning) { return }
-    const now = Date.now()
+    const now = this.journal.frames.timeMs
     const dt = Math.max(0, (now - this.lastTickMs) / 1000)
     this.lastTickMs = now
-    // 临界阻尼的解析解。掉帧时按实际时间推进，目标改变时保留当前速度。
+    // 按显示时钟求临界阻尼的解析解，目标改变时保留当前速度。
     const omega = 17
     const x = this.positionIndex
     const distance = x - this.springTarget
@@ -557,7 +557,7 @@ export struct ScreeningPage {
   }
 
   @Builder
-  buttons() {
+  transport() {
     Row({ space: 1 }) {
       Image($r('app.media.advance')).fillColor(Color.White).width(44).height(44).padding(12).rotate({ angle: 180 })
         .id('previous').accessibilityText('上一部').onClick((): void => this.move(-1))
@@ -573,7 +573,20 @@ export struct ScreeningPage {
       Image($r('app.media.shuffle')).colorFilter(iconColor(this.getUIContext(), this.shuffled ? amber : 0xFFFFFFFF))
         .width(44).height(44).padding(12).id('shuffle').accessibilityText(this.shuffled ? '按顺序' : '随机')
         .onClick((): void => this.shuffle())
-    }.borderRadius(24).padding({ left: 5, right: 5 }).attributeModifier(new MediaMaterial())
+    }.borderRadius(24).padding({ left: 5, right: 5 }).id('playbackControls')
+  }
+
+  @Builder
+  buttons() {
+    if (supportsPlaybackGlass()) {
+      // 自定义底栏的系统材质只在横向 Tabs 的底部 TabBar 内生效。
+      Tabs({ barPosition: BarPosition.End }) {
+        TabContent() {}.tabBar(this.transport)
+      }.vertical(false).scrollable(false).barHeight(52, true).barOverlap(true).divider(null)
+      .height(52).attributeModifier(new PlaybackMaterial(this.journal.motionReduced))
+    } else {
+      Row() { this.transport() }.borderRadius(24).attributeModifier(new MediaMaterial())
+    }
   }
 
   build() {

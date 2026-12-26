@@ -2,6 +2,7 @@
 import json
 import re
 import struct
+import subprocess
 import time
 import unittest
 
@@ -80,6 +81,18 @@ class Review(DataCase):
         tabs = visible_tabs()
         years = ['0'] + sorted({item['date'][:4] for item in json.loads(ui.sample)['records']}, reverse=True)
         self.assertEqual([v['id'] for v in tabs], ['stats-' + year for year in years[:len(tabs)]])
+        # 保持手指按下，正文跨过半屏时标签就应更新。
+        pager = self.find('statsPager')
+        left, top, right, bottom = map(int, re.findall(r'-?\d+', pager['bounds']))
+        margin = (right - left) // 6
+        y = (top + bottom) // 2
+        drag = f'uinput -T -m {right - margin} {y} {left + margin} {y} -k 2200 540'
+        with subprocess.Popen(['hdc', '-t', self.device, 'shell', drag], stdout=subprocess.DEVNULL) as gesture:
+            time.sleep(.9)
+            selected = [v['id'] for v in visible_tabs() if v['selected'] == 'true']
+            self.assertIsNone(gesture.poll())
+            self.assertEqual(selected, ['stats-' + years[1]])
+        self.find('statsBody-' + years[1])
         # 滑到当前可见范围以外，选中的年份应跟随正文移入栏内。
         if len(tabs) < len(years):
             self.steps(tabs[-1]['id'])
@@ -98,7 +111,7 @@ class Review(DataCase):
         # 跨过相邻缓存页再回到同一年，核对卡片内容与报告入口。
         middle = tabs[len(tabs) // 2]
         taps = [tabs[-1], tabs[1], tabs[-1], middle, tabs[0], middle, tabs[1], tabs[0], tabs[-1]]
-        ui.shell('; '.join('uitest uiInput click %d %d' % ui.center(tab) for tab in taps))
+        ui.shell('; '.join('uinput -T -c %d %d 32' % ui.center(tab) for tab in taps))
         year = tabs[-1]['id'].split('-')[1]
         self.find('statsBody-' + year)
         selected = [v['id'] for v in self.dump() if v['id'].startswith('stats-') and v['selected'] == 'true']
@@ -298,7 +311,7 @@ class Review(DataCase):
         ui.event('keyEvent', 'Back')
         self.find('stats')
 
-    def test_from_current_and_reduced_motion(self):
+    def test_from_current_and_shuffle(self):
         self.reset()
         if any(v.get('text') == 'No.' for v in self.dump()):
             self.steps('more', 'layout-wall')
@@ -314,7 +327,7 @@ class Review(DataCase):
         ui.event('swipe', x, y // 2, x, y + y // 2, 2250)
         time.sleep(.65)
         self.find('film-p02')
-        self.steps('more', '减少动态效果', 'more', '随机放映', 'pause')
+        self.steps('more', '随机放映', 'pause')
         current = self.find('playTitle')['text']
         self.steps('flip')
         self.find('ticketBack')
