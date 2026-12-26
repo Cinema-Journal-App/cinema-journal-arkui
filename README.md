@@ -27,6 +27,7 @@
 
 - **收票**　从相册、相机、粘贴或系统分享接收图片。Scan Kit 定位票码，Core Vision Kit 识别文字，保存前可以逐项核对。
 - **回看**　浏览海报墙和票根，按年份、影院或城市查找场次。在「更多 → 海报列数」里分别设置窄屏和宽屏的列数。使用放映模式逐张回看，导出票根卡片和年度报告。
+- **地图**　点首页的城市数，选一座城市。在地图右上角可切换华为地图、OpenStreetMap 和离线轮廓图。选择 OpenStreetMap 后由 Photon 查找影院，地图偏好只保存在本机。
 - **同步**　离线管理片库，按需连接 WebDAV。用系统文件选择器导入导出，凭据交给 Asset Store Kit 保存。
 
 ## 从源码构建
@@ -53,7 +54,7 @@ scripts/build.sh --build-mode release
 | [Library](entry/src/main/ets/model/Library.ets) · [Sync](entry/src/main/ets/model/Sync.ets) | TaskPool 调用 Rust，读写快照与合并同步 |
 | [资源准备](scripts/prepare.py) · [界面测试](scripts/test-ui.sh) | 主题、图标、离线地图、N-API 绑定与测试包 |
 
-[开发与验证指南](docs/development.md)包含模拟器安装、界面测试、屏幕适配、键盘和性能采样。联网街道图与地点检索需要[配置 Map Kit](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/map-config-agc)，未配置时仍能浏览离线地图并手动校正影院。
+[开发与验证指南](docs/development.md)包含模拟器安装、界面测试、屏幕适配、键盘和性能采样。使用华为地图需要为签名应用[开通 Map Kit](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/map-config-agc)。OpenStreetMap 和 Photon 无需此授权。离线时仍可浏览城市、在图上落点或输入坐标。
 
 ## 数据与隐私
 
@@ -61,6 +62,6 @@ scripts/build.sh --build-mode release
 
 ## 素材与许可
 
-离线地图使用 [Natural Earth](https://www.naturalearthdata.com/) 数据，在线地图由系统服务提供。影见图标、院线与制式标志、影片海报和服务商商标归各自权利人所有。详见[素材与许可说明](https://github.com/Cinema-Journal-App/.github/blob/main/ASSETS.md)。
+离线地图使用 [Natural Earth](https://www.naturalearthdata.com/) 数据。在线地图使用华为地图服务或 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) 数据，后者的地点检索由 [Photon](https://photon.komoot.io/) 提供。影见图标、院线与制式标志、影片海报和服务商商标归各自权利人所有。详见[素材与许可说明](https://github.com/Cinema-Journal-App/.github/blob/main/ASSETS.md)。
 
 本仓库未附通用代码许可证。第三方依赖遵循各自的许可。

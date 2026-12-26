@@ -146,8 +146,13 @@ export struct CreditsPanel {
             Column({ space: 10 }) {
               Text('界面返回、搜索、加减等基础图标来自 HarmonyOS 系统图标与系统符号资源，其余功能图标为应用内置 SVG 矢量素材。片名与正文使用 HarmonyOS 系统默认字体。')
                 .fontSize(13).lineHeight(21).fontColor(ink).width('100%')
-              Text('离线地图轮廓来自应用内置的自然地理简化边界数据，仅作城市方位示意；街道底图由系统地图服务（Map Kit）提供。')
+              Text('离线轮廓图使用 Natural Earth 数据，仅作方位示意。华为地图服务（Map Kit）提供街道图和地点搜索。选择 OpenStreetMap 后，地点搜索由 Photon 提供。')
                 .fontSize(13).lineHeight(21).fontColor(ink).width('100%')
+              Text('© OpenStreetMap contributors · ODbL').fontSize(13).fontColor(accent)
+                .onClick((): void => {
+                  const host = this.getUIContext().getHostContext() as common.UIAbilityContext
+                  host.openLink('https://www.openstreetmap.org/copyright').catch((): void => {})
+                })
             }.alignItems(HorizontalAlign.Start).width('100%').padding(16).backgroundColor(surface)
               .borderRadius(20).border({ width: 0.7, color: line }).margin({ left: 16, right: 16 })
 

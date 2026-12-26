@@ -82,7 +82,19 @@ if kind in ('uitest', 'data', 'tickets') and not args.release:
 
 """ + source[end:])
         canvas = components / 'MapCanvas.ets'
-        canvas.write_text(canvas.read_text().replace('private street: boolean = true', 'private street: boolean = false'))
+        canvas.write_text(canvas.read_text().replace(
+            "return !!this.center && this.locator.service === 'huawei' && !this.locator.huaweiDenied && !this.nativeFailed", 'return false'))
+        # 用本地图片和共享核心的 Photon 响应验证街道图、地点检索及坐标，专项包不连接公共地图服务。
+        write(main / 'resources/rawfile/discovery/places.json',
+              json.loads((core / 'fixtures/place_search.json').read_text())['response'])
+        streets = components / 'OpenStreetMap.ets'
+        source = streets.read_text()
+        start = source.index('      const result = await request.request')
+        end = source.index('      try {\n        const pixels', start)
+        streets.write_text(source[:start] + """      const manager = this.getUIContext().getHostContext()!.resourceManager
+      const bytes = await manager.getRawFileContent('discovery/dawn.png')
+      const source = image.createImageSource(bytes.buffer as ArrayBuffer)
+""" + source[end:])
         shutil.copy2(root / 'scripts/DeviceFilms.ets', main / 'ets/model')
         index = main / 'ets/pages/Index.ets'
         source = "import { installFixtures } from '../model/DeviceFilms'\n" + index.read_text()
@@ -90,7 +102,8 @@ if kind in ('uitest', 'data', 'tickets') and not args.release:
     this.journal.load()""", 1))
         remote = main / 'ets/model/RemoteTransport.ets'
         source = "import { fixtureResponse } from './DeviceFilms'\n" + remote.read_text()
-        remote.write_text(source.replace("    const req = new rcp.Request", """    if (message.url.startsWith('https://api.tmdb.org/') || message.url.startsWith('https://www.omdbapi.com/')) {
+        remote.write_text(source.replace("    const req = new rcp.Request", """    if (message.url.startsWith('https://photon.komoot.io/') ||
+      message.url.startsWith('https://api.tmdb.org/') || message.url.startsWith('https://www.omdbapi.com/')) {
       return fixtureResponse(message.url)
     }
     const req = new rcp.Request"""))

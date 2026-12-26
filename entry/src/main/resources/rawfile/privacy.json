@@ -44,7 +44,8 @@
         "heading": "海报、评分与地图",
         "paragraphs": [
           "配置 TMDB Key 后，影见可用片名和年份匹配影片资料与海报，海报图片从 TMDB 图片域名（image.tmdb.org）下载；配置 OMDb Key 后可按影片编号查询评分。这些查询会把相应 API Key 和搜索词发送给对应服务。",
-          "城市总览与离线地图使用应用内置的简化地理轮廓绘制。进入具体城市或校正影院位置时，系统地图服务（Map Kit）可能在可用时加载街道底图；应用不申请持续后台定位权限，地点搜索词与坐标仅在你主动搜索或校正地点时发送给相应检索服务。",
+          "城市总览和离线轮廓图使用内置地图，不联网，也不需要获取设备位置。进入城市或校正影院时，默认由华为地图服务（Map Kit）加载街道图和查找地点。你也可以选择离线轮廓图，或确认使用 OpenStreetMap 街道图和 Photon 地点搜索。",
+          "联网时，地图服务会收到当前查看的地图范围。自动匹配影院或搜索地点时，检索服务会收到城市、影院名称或搜索词，以及可用的附近坐标。地图选择、街道图缓存和自动匹配结果仅存于本机。手动保存的影院位置会随片库备份和同步。",
           "所有在线请求通过 HTTPS 发出（本机回环测试地址除外），在线服务可看到设备的公网 IP 等网络信息。打开豆瓣、IMDb 等外部链接时，浏览器或目标应用会收到对应链接参数。"
         ]
       },
@@ -108,7 +109,8 @@
         "heading": "Posters, ratings and maps",
         "paragraphs": [
           "With a TMDB key, Yingjian queries film metadata and downloads posters from TMDB servers (image.tmdb.org). With an OMDb key, it queries ratings by IMDb ID. These requests send the corresponding API key and search terms to those services.",
-          "City overview and offline maps draw simplified outlines bundled with the app. In city or cinema-location views, the system map service (Map Kit) may load street tiles when available. Yingjian does not request continuous background location permission; place queries are sent to the search service only when you actively search or correct a location.",
+          "The city overview and offline map use bundled outlines. They work without a network connection or access to your device location. City and cinema location views use Huawei Map Kit by default. You can switch to the offline map or opt into OpenStreetMap street maps and Photon place search.",
+          "Online map providers receive the area you view. Automatic cinema matching and place searches send the city, cinema name or search terms and any available nearby coordinates to the search provider. Your map choice, cached tiles and automatic matches stay on this device. Locations you save manually are included in library backups and sync.",
           "Online requests use HTTPS (except loopback testing) and services can see your public IP address. Opening external links such as Douban or IMDb passes the link parameters to your browser or the target app."
         ]
       },

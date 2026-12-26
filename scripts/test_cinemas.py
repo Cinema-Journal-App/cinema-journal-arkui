@@ -126,6 +126,65 @@ class Cinemas(DataCase):
         self.steps('cities', 'map-北京')
         self.find('8 场 · 自动匹配')
 
+    def test_street_map_and_photon(self):
+        row = dict(json.loads(ui.sample)['records'][0], cinema='万达影城', region='上海')
+        self.put('places.offline', b'1')
+        self.reset(seed([row]))
+        self.steps('cities', 'map-上海', 'switchMap', 'OpenStreetMap · Photon', '取消')
+        self.find('1 场 · 地点服务暂不可用')
+        self.assertFalse(any(v['id'] == 'openStreetMap' for v in self.dump()))
+        self.steps('switchMap', 'OpenStreetMap · Photon', '使用并记住')
+        self.find('osmCredit')
+        self.find('1 场 · 自动匹配')
+        pin = 'pin-上海\n万达影城'
+        self.find(pin)
+        x, y = ui.center(self.find('mapCanvas'))
+        # UiTest 报告的是裁切后的可见矩形，比较靠近视口中心的图块左上角。
+        def corners():
+            return {v['id']: tuple(map(int, re.findall(r'-?\d+', v['bounds'])[:2]))
+                    for v in self.dump() if v['id'] == pin or v['id'].startswith('osm-')}
+        before = corners()
+        tile = min((k for k in before if k.startswith('osm-')),
+                   key=lambda k: abs(before[k][0] - x) + abs(before[k][1] - y))
+        px, py = before[pin]
+        tx, ty = before[tile]
+        dx = 120 if tx < x else -120
+        ui.event('swipe', x - dx, y, x + dx, y + 80, 1300)
+        after = corners()
+        end_x, end_y = after[pin]
+        new_x, new_y = after[tile]
+        self.assertGreater(abs(end_x - px), 80)
+        self.assertAlmostEqual(end_x - px, new_x - tx, delta=3)
+        self.assertAlmostEqual(end_y - py, new_y - ty, delta=3)
+        self.restart()
+        self.steps('cities', 'map-上海', 'mapVenue-' + row['id'])
+        self.find_prefix('osm-15/')
+        self.find('中国 上海 西藏中路 18号')
+        self.steps('visit-' + row['id'], 'locate')
+        self.find_prefix('osm-15/')
+        self.find('submitQuery')
+        self.assertEqual(float(self.find('latitude')['text']), 31.23)
+        self.assertEqual(float(self.find('longitude')['text']), 121.46)
+        # 放大后微调位置，街道缩放和视野保持不变。
+        x, y = ui.center(self.find('mapCanvas'))
+        a, b = x // 4, x // 2
+        ui.shell(f'uinput -T -m {x-a} {y} {x-b} {y} {x+a} {y} {x+b} {y} 480')
+        self.find_prefix('osm-16/')
+        ui.event('click', x - a, y)
+        self.find_prefix('osm-16/')
+        self.assertAlmostEqual(ui.center(self.find(pin))[0], x - a, delta=4)
+        latitude = float(self.find('latitude')['text'])
+        longitude = float(self.find('longitude')['text'])
+        self.assertAlmostEqual(latitude, 31.23, delta=.0002)
+        self.assertLess(longitude, 121.46)
+        self.steps('switchMap', '离线轮廓图')
+        self.find('Natural Earth')
+        self.assertFalse(any(v['id'] == 'submitQuery' for v in self.dump()))
+        self.steps('savePlace')
+        self.find('已校正 · 查看或更改位置')
+        place = self.payload()['cinemaCorrections']['上海\n万达影城']['location']
+        self.assertEqual((place['latitude'], place['longitude']), (latitude, longitude))
+
     def test_offline_pin_and_reset(self):
         self.put('places.offline', b'1')
         self.reset()

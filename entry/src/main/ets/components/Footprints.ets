@@ -46,7 +46,7 @@ export struct Footprints {
   }
 
   private point(v: Venue): CinemaPoint | undefined {
-    return v.correction ?? this.found.get(v.key) ?? this.journal.locator.cached(v.key)
+    return v.correction ?? this.found.get(v.key)
   }
 
   @Computed
@@ -93,6 +93,7 @@ export struct Footprints {
 
   aboutToAppear(): void {
     this.registerStep(this.panelStep)
+    if (this.city) { this.resolve() }
   }
 
   aboutToDisappear(): void {
@@ -116,21 +117,35 @@ export struct Footprints {
     this.resolve()
   }
 
+  @Monitor('journal.locator.service', 'journal.locator.huaweiDenied')
+  providerChanged(): void {
+    this.found.clear()
+    this.hints.clear()
+    this.resolve()
+  }
+
   @Monitor('desk')
   async resolve(): Promise<void> {
     const seq = ++this.request
     const c = this.city
     if (!c) { return }
+    // 进入城市时读一次缓存。后续匹配只新增标记，已选影院的坐标对象保持不变。
+    for (const v of this.rows) {
+      if (this.point(v)) { continue }
+      const saved = this.journal.locator.cached(v.key)
+      if (saved) { this.found.set(v.key, saved) }
+    }
+    if (!this.journal.locator.canSearch) { return }
     if (!this.anchor(c)) {
       try {
-        const choices = await this.journal.locator.query(c.name)
+        const choices = await this.journal.locator.query(c.name, undefined, true)
         if (seq !== this.request) { return }
         const hits = choices.filter((p: CinemaPoint): boolean => p.name.replace(/市$/, '') === c.name.replace(/市$/, ''))
         if (hits.length === 1) { this.center = hits[0] }
       } catch {}
     }
     for (const v of this.rows) {
-      if (seq !== this.request) { return }
+      if (seq !== this.request || !this.journal.locator.canSearch) { return }
       if (this.point(v)) { continue }
       this.hints.set(v.key, '正在查找…')
       try {
@@ -156,6 +171,8 @@ export struct Footprints {
   private hint(v: Venue): string {
     if (v.correction) { return '已校正' }
     if (this.point(v)) { return '自动匹配' }
+    if (this.journal.locator.huaweiDenied) { return '切换地图可查找影院' }
+    if (this.journal.locator.service === 'offline') { return '可手动标记位置' }
     return this.hints.get(v.key) ?? '等待定位'
   }
 
@@ -166,7 +183,7 @@ export struct Footprints {
       Row() {
         Text(this.city ? this.rows.length + ' 家影院' : this.desk.cities.length + ' 座城市')
           .fontColor(ink).fontWeight(FontWeight.Bold).fontSize(19).layoutWeight(1)
-        if (this.city && this.pins.length < this.rows.length) {
+        if (this.city && this.journal.locator.canSearch && this.pins.length < this.rows.length) {
           Button('重试定位').fontColor(accent).fontSize(14).backgroundColor(Color.Transparent).id('retryPlaces')
             .onClick((): void => { this.resolve() })
         }
@@ -182,6 +199,7 @@ export struct Footprints {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       MapCanvas({ points: this.pins, center: this.target, selected: this.selected, reset: this.reset,
+        locator: this.journal.locator, localMap: !!this.city, cityLabel: this.city?.center ? this.cityName : '',
         insets: this.journal.insets, bottomInset: this.full ? this.journal.insets.bottom : 0,
         pick: (pin: MapPin): void => {
           if (this.city) { this.select(pin.key) } else { this.enter(pin.key) }
@@ -257,6 +275,7 @@ export struct LocationPage {
   @Local private address: string = ''
   @Local private name: string = ''
   @Local private gcj: boolean = false
+  @Local private focus?: Coordinate
   @Local private query: string = ''
   @Local private choices: CinemaPoint[] = []
   @Local private hint: string = ''
@@ -311,22 +330,39 @@ export struct LocationPage {
 
   aboutToDisappear(): void { this.request++ }
 
-  private choose(p: Coordinate, name: string, address: string, scroll: boolean = true): void {
+  private setPoint(p: Coordinate, name: string, address: string): void {
     this.lat = p.latitude.toString()
     this.lon = p.longitude.toString()
     this.name = name
     this.address = address
     this.gcj = false
+  }
+
+  private choose(p: Coordinate, name: string, address: string, scroll: boolean = true): void {
+    this.setPoint(p, name, address)
+    this.focus = p
     if (scroll) {
       this.getUIContext().getFocusController().clearFocus()
       this.scroller.scrollEdge(Edge.Top)
     }
   }
 
+  // 在图上微调时只移动标记，保留用户的缩放级别和所看的街区。
+  private dropPin(p: Coordinate): void {
+    this.setPoint({ latitude: Number(p.latitude.toFixed(7)), longitude: Number(p.longitude.toFixed(7)) },
+      this.venue.name, '')
+    this.getUIContext().getFocusController().clearFocus()
+  }
+
+  @Monitor('journal.locator.service', 'journal.locator.huaweiDenied')
   private async search(): Promise<void> {
     const seq = ++this.request
-    this.hint = '查找中…'
     this.choices = []
+    if (!this.journal.locator.canSearch) {
+      this.hint = ''
+      return
+    }
+    this.hint = '查找中…'
     try {
       const points = await this.journal.locator.query(this.query, this.city)
       if (seq !== this.request) { return }
@@ -348,18 +384,23 @@ export struct LocationPage {
   @Builder
   coordinates() {
     Column({ space: 9 }) {
-      Text('点按地图落点，或输入 WGS‑84 坐标。轮廓图只显示大致位置。').fontSize(12).fontColor(muted)
+      Text('点按地图落点，或输入 WGS‑84 坐标。').fontSize(12).fontColor(muted)
       Row({ space: 9 }) {
+        // 地图落点会回填输入框，只在用户编辑坐标时移动相机。
         SettingField({ caption: '纬度', currentText: this.lat, keyName: 'latitude',
-          update: (s: string): void => { this.lat = s } }).layoutWeight(1).backgroundColor(surface).borderRadius(12)
+          update: (s: string): void => {
+            if (s !== this.lat) { this.lat = s; this.focus = this.point }
+          } }).layoutWeight(1).backgroundColor(surface).borderRadius(12)
         SettingField({ caption: '经度', currentText: this.lon, keyName: 'longitude',
-          update: (s: string): void => { this.lon = s } }).layoutWeight(1).backgroundColor(surface).borderRadius(12)
+          update: (s: string): void => {
+            if (s !== this.lon) { this.lon = s; this.focus = this.point }
+          } }).layoutWeight(1).backgroundColor(surface).borderRadius(12)
       }.width('100%')
       if (this.original && this.adjusted && this.original.longitude !== this.adjusted.longitude) {
         Row({ space: 9 }) {
           Text(this.gcj ? '◉' : '○').fontSize(22).fontColor(accent)
           Text('坐标来自大陆地图（GCJ-02）').fontSize(14).fontColor(ink)
-        }.height(40).width('100%').id('gcj').onClick((): void => { this.gcj = !this.gcj })
+        }.height(40).width('100%').id('gcj').onClick((): void => { this.gcj = !this.gcj; this.focus = this.point })
         if (this.gcj && this.point) {
           Text('将保存至 ' + this.point.latitude.toFixed(7) + ', ' + this.point.longitude.toFixed(7)).fontColor(accent).fontSize(12)
         }
@@ -376,13 +417,21 @@ export struct LocationPage {
         Column() {
           Text(this.venue.name).fontColor(ink).fontSize(19).fontWeight(FontWeight.Bold)
             .width('100%').padding({ left: 18, right: 18, bottom: 10 })
-          MapCanvas({ points: this.pins, center: this.point ?? this.city, selected: this.point ? this.venue.key : '',
-            locate: (p: Coordinate): void => this.choose({
-              latitude: Number(p.latitude.toFixed(7)), longitude: Number(p.longitude.toFixed(7))
-            }, this.venue.name, '') }).width('100%').height(248)
+          MapCanvas({ points: this.pins, center: this.focus ?? this.city, selected: this.point ? this.venue.key : '',
+            locator: this.journal.locator, localMap: true,
+            locate: (p: Coordinate): void => this.dropPin(p) }).width('100%').height(248)
           this.coordinates()
-          QueryField({ currentText: this.query, prompt: '搜索影院或街道', keyName: 'placeQuery', submitButton: true,
-            update: (s: string): void => { this.query = s }, submit: (): void => { this.search() } })
+          if (this.journal.locator.service === 'osm') {
+            Text('Photon 地点搜索 · © OpenStreetMap contributors').fontSize(12).fontColor(muted)
+              .width('100%').padding({ left: 18, right: 18, bottom: 8 })
+          }
+          if (this.journal.locator.canSearch) {
+            QueryField({ currentText: this.query, prompt: '搜索影院或街道', keyName: 'placeQuery', submitButton: true,
+              update: (s: string): void => { this.query = s }, submit: (): void => { this.search() } })
+          } else {
+            Text('轮廓图仅供参考。在地图右上角切换到街道图后，可搜索影院或街道。')
+              .fontColor(muted).fontSize(14).width('100%').padding({ left: 18, right: 18, bottom: 10 })
+          }
           if (this.hint) {
             Text(this.hint).fontColor(muted).fontSize(14).width('100%').padding({ left: 18, right: 18, top: 10, bottom: 10 })
           }

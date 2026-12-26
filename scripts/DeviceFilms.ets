@@ -39,6 +39,7 @@ async function mark(name: string): Promise<void> {
 
 export async function fixtureResponse(url: string): Promise<string> {
   try {
+    if (url.startsWith('https://photon.komoot.io/api/?q=')) { return sample('places') }
     if (await fileIo.access(host.filesDir + '/film.offline')) { return reply(503) }
     if (url.includes('=invalid')) { return reply(401) }
     if (!url.includes('=fixture')) { return reply(503) }

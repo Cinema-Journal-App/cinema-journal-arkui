@@ -34,7 +34,9 @@ hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.harmony -a EntryAbility
 - `FilmSection` 显示影片资料和评分，点海报进入 `PosterChooser`。`FilmCatalog` 在应用缓存目录保留海报与资料。自动搜索最多并发 3 次，提交前对照最新片库保留手选结果。
 - 片库可离线编辑。`model/Accounts.ets` 用 [Asset Store Kit](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/asset-js-add) 分开存储同步配置、影片服务与各识票服务的 Key，`journal` 偏好保存非敏感设置和上次同步时间。`model/Transfer.ets` 通过 [DocumentViewPicker](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-file-picker) 选择文件，在 TaskPool 解析预览、合并或替换、写入备份。
 - 长按首页同步按钮进入设置，配置后轻点或下拉同步。`model/Sync.ets` 复用 `RemoteTransport`，网络请求期间允许编辑。`Journal` 串行合并本机改动，切账号时停止旧轮次。主模块声明 `ohos.permission.INTERNET`，无需共享存储权限。
-- 首页「家影院」进入 `components/Cinemas.ets`，可筛选、整理和批量修改。点「座城市」进入 `Footprints.ets`。`MapCanvas.ets` 绘制 Natural Earth 离线图和 Map Kit 街道图，`PlaceSearch.ets` 调用地点搜索。联网服务需为主应用[配置 Map Kit](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/map-config-agc)。未开通时仍可查看城市与影院、输入坐标、手动落点和同步，应用无需获取设备位置。
+- 首页「家影院」进入 `components/Cinemas.ets`，可筛选、整理和批量修改。点「座城市」进入 `Footprints.ets`。`MapCanvas.ets` 用 Natural Earth 数据绘制城市总览，拖动时一并移动底图和标记。默认街道图和地点检索需要为签名应用[开通 Map Kit](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/map-config-agc)。底图加载期间和服务不可用时，离线图可直接操作。
+- 在城市或校正页右上角选择「OpenStreetMap · Photon」并确认，或切换到「离线轮廓图」。地图偏好和自动匹配结果只保存在本机。选择离线后停止请求街道图和搜索地点，已保存的手动位置始终优先。
+- `OpenStreetMap.ets` 按当前视口申请图块，使用[应用标识、HTTP 缓存和地图署名](https://operations.osmfoundation.org/policies/tiles/)。`PlaceSearch.ets` 通过共享核心访问 Photon，串行请求至少间隔 1.1 秒。街道图、地点候选和片库存储统一使用 WGS‑84，仅在华为地图接口边界转换大陆坐标。未开通时仍可查看城市与影院、输入坐标、手动落点和同步，应用无需获取设备位置。
 - `EntryAbility` 从 `onCreate` 和 `onNewWant` 接收系统分享的单张图片，`TicketInbox` 在授权有效时复制到缓存。长按首页加号可选择相册或系统相机，粘贴通过 `PasteButton` 临时授权。
 - `TicketReader` 用 Scan Kit 定位票码，Core Vision Kit 串行识别文字，共享核心解析票面、校正名称并查找可补全的记录。`TicketForm` 持有草稿和核对状态。`TicketPhotos` 在 `filesDir/TicketPhotos` 留档，编辑时更换或移除原图随保存生效。
 
@@ -61,7 +63,7 @@ hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.harmony -a EntryAbility
 
 `scripts/test-ui.sh --review` 使用 `.data` 独立包验证年份切换、币种统计、趋势、制式、影院、二刷、按日下钻、六种分享图、长票、海报墙、键盘放映、前后台计时与常亮。测试需要能执行 `hidumper` 的设备。
 
-`scripts/test-ui.sh --cinemas` 复用 `.data` 测试包。覆盖院线与城市筛选、同城并入、批量改名与迁移、补填缺项、地图联动、离线落点、四城导出和接收 Android 密文后恢复自动匹配。该包使用固定地点候选和离线图。正式包的 Map Kit 和地点搜索另行复验。
+`scripts/test-ui.sh --cinemas` 复用 `.data` 测试包。覆盖院线与城市筛选、同城并入、批量改名与迁移、补填缺项、地图联动、离线落点、四城导出和接收 Android 密文后恢复自动匹配。该包用固定图片和共享核心的 Photon 响应验证地图切换、图块与标记同步移动、校正坐标和偏好留存。联网图块和华为授权另行复验。
 
 `scripts/test-ui.sh --tickets` 在独立的 `app.yingjian.harmony.tickets` 中测试补全、原图重试、别名、旋转、遮码、云端失败和取消。模拟器重放[样票与行框](https://github.com/Cinema-Journal-App/cinema-journal-core/tree/main/fixtures/tickets)，Scan Kit、图片解码、ArkUI 表单、文件读写和本机 HTTP 请求走实际实现。像素断言使用 macOS 的 Swift 和 ImageIO。该命令只重装识票专项包。
 
