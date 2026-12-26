@@ -437,6 +437,7 @@ export struct VisitsPage {
 
   @Monitor('span', 'fontScale', 'journal.tickets', 'journal.posterColumns')
   reposition(): void {
+    this.journal.keepDetailVisible(this.anchor, 'visits-')
     if (!this.anchor.id) { return }
     const index = this.items.findIndex((f: Film): boolean => f.record.id === this.anchor.id)
     if (index >= 0) { this.anchor.restore(this.getUIContext(), Math.floor(index / this.grid.columns), this.grid) }

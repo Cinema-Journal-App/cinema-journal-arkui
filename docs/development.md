@@ -23,7 +23,7 @@ hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.harmony -a EntryAbility
 - 应用以 API 26 为目标，最低支持 API 23。`entry/src/main/module.json5` 开启[系统沉浸光感](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/arkts-immersive-light-sense-enable/)。设备支持时，首页、详情、搜索、统计、片名和地图通过[原生标题栏](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/arkts-immersive-light-sense-component-adaptation/)使用薄材质，更多菜单由弹窗绘制厚材质。其他设备使用主题底色。「减少动态效果」保留材质，关闭额外交互光效。
 - `components/Design.ets` 的 `FloatingMaterial` 用于搜索框、表单按钮、年份滑块和地图切换键。浮层使用半透明主题底色与局部磨砂。原图查看和放映控件共用深色的 `MediaMaterial`。原图双击以触点为中心缩放，捏合或拖动可接管当前画面。
 - `entry/src/main/ets/pages/Index.ets` 管理导航、启动错误与跨日刷新。`model/Journal.ets` 管理编辑、详情范围和 6 秒撤销。`model/Library.ets` 在 TaskPool 调用 N-API，对快照执行读写、准备和提交。成功写入应用私有目录的 `snapshot.json` 后再更新界面。
-- `components/Home.ets` 和 `model/HomeFeed.ets` 按窗口宽度重组虚拟列表。`Hero` 负责当日推荐，`Poster`、`Ticket` 绘制封面、制式和票根。`Detail` 按当前场次 ID 恢复浏览位置，`Editor` 处理表单和重复提示。
+- `components/Home.ets` 和 `model/HomeFeed.ets` 按扣除安全区后的可用宽度排版。小于 600 vp 时可选自动或 2 到 4 列，达到 600 vp 时可选自动或 3 到 8 列。两套选择只保存在本机。窗口变窄或字号变大时，按可容纳列数显示，空间恢复后重新使用原设置。重排保留首个可见场次和行偏移，详情打开期间优先保留当前场次。
 - `components/SearchPage.ets` 和首页共用 `TileLayout`，以 `Repeat` 按可见范围加载结果。`model/Discovery.ets` 通过 TaskPool 搜索和计算片名建议。点首页「部电影」打开 `Titles`，可预览、纠错和恢复忽略项。
 - `FormSheet` 统一处理表单的进退场。手机上全屏表单从底部进出，宽屏表单居中淡入淡出，嵌套时共用一层遮罩。普通子页从侧面进出。「减少动态效果」关闭这两类转场。
 - `StatsPage` 点选年份时同步切换标签和正文，横滑翻页和窗口缩放时保持选中年份可见。页面按年份创建，按可见范围排版榜单和日历。`model/Statistics.ets` 在 TaskPool 调用 Rust 的 `computeStats`，按榜单中各影院的最近观影日期选取标识。影院、二刷榜和具体日期都可下钻。
@@ -43,7 +43,7 @@ hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.harmony -a EntryAbility
 
 - 浅色界面的状态栏图标为黑色，深色界面和票根原图使用白色。滚动海报墙，打开「更多」。标题栏图标在深浅海报上都应清晰。放映或查看原图后退出，系统栏恢复当前主题，场次保持不变。
 - 点「+」和「更多 → 设置」，底页应留在原位。进入 WebDAV 设置再返回，宽屏弹窗外的背景亮度保持不变。打开统计，横屏选最早的年份再转回竖屏，选中标签应完整显示在两条分隔线之间。
-- 在「更多 → 海报列数」把外屏设为 2 列，展开折叠屏，内屏设为 5 列。滚到年中再折叠、展开，原场次应留在视口内，重启后两种选择各自保留。搜索、统计场次和影院详情使用相同列数。票根按宽度自动排列。
+- 在「更多 → 海报列数」把外屏设为 2 列，展开折叠屏，内屏设为 5 列。滚到年中再折叠、展开，原场次应留在视口内，重启后两种选择各自保留。在内屏点开靠下的海报，合回外屏再返回，应能看到原海报。搜索、统计场次和影院详情使用相同列数。票根按宽度自动排列。
 - 在海报墙和票根列表点开场次，展开中从顶栏下拉返回。再次点开，短拉松手后横翻下一场再下拉。列表中的海报应归位，票根圆角外没有矩形底边。
 - 统计页连续点选不相邻的年份，再切回同一年。核对选中标签、观影场次、花费和年度报告年份。
 - 首页点「座城市」，横屏点北京标记。返回全部城市，把标记拖向标题栏。引线指向原位置，标记留在标题栏下方，仍能进入北京的影院列表。

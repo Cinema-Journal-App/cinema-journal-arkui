@@ -85,6 +85,7 @@ export struct Home {
 
   @Monitor('journal.tickets', 'journal.posterColumns', 'span', 'fontScale')
   reposition(): void {
+    this.journal.keepDetailVisible(this.anchor, 'wall-', this.headerHeight)
     this.anchor.restore(this.getUIContext(), this.feed.index.get(this.anchor.id) ?? -1, this.feed, this.headerHeight)
   }
 

@@ -112,6 +112,7 @@ export struct SearchPage {
 
   @Monitor('span', 'scaleFactor', 'journal.tickets', 'journal.posterColumns')
   reposition(): void {
+    this.journal.keepDetailVisible(this.anchor, 'found-')
     if (!this.anchor.id) { return }
     const index = this.items.findIndex((f: Film): boolean => f.record.id === this.anchor.id)
     if (index >= 0) { this.anchor.restore(this.getUIContext(), 1 + Math.floor(index / this.grid.columns), this.grid) }

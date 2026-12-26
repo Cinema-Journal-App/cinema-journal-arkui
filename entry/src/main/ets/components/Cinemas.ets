@@ -649,6 +649,7 @@ struct CinemaDetail {
 
   @Monitor('widthVp', 'scaleFactor', 'journal.posterColumns')
   reposition(): void {
+    this.journal.keepDetailVisible(this.anchor, 'venue-')
     if (!this.anchor.id) { return }
     const row = this.rows.findIndex((r: FilmRow): boolean => r.movies.some((f: Film): boolean => f.record.id === this.anchor.id))
     if (row >= 0) { this.anchor.restore(this.getUIContext(), row + 1, this.grid) }

@@ -18,7 +18,7 @@ import { AccountStore, allowedEndpoint, BackupOptions, Credentials, DavConfig, e
 import { applyDocument, chooseLocation, ImportPreview, pickDocument, saveDocument } from './Transfer'
 import { applyConfig, DavRequest, editedKeys, needsPush, receive, syncProblem } from './Sync'
 import { accessibility } from '@kit.AccessibilityKit'
-import { PosterColumns } from './HomeFeed'
+import { GridAnchor, PosterColumns } from './HomeFeed'
 
 interface StatsCacheEntry {
   data: string
@@ -142,6 +142,12 @@ export class Journal {
     const fn = this.revealers.get(page)
     return fn ? fn(recordId) : false
   }
+
+  // 折叠时同一行可能拆成多行。只调整当前详情的来源列表。
+  keepDetailVisible(anchor: GridAnchor, origin: string, top: number = 0): void {
+    if (this.pages.length && this.origin === origin) { anchor.save(this.selected, top) }
+  }
+
   @Trace selectedCinema: string = ''
   readonly locator: PlaceSearch
   venueTask?: VenueTask
