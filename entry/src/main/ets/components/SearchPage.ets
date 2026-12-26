@@ -65,7 +65,7 @@ export struct SearchPage {
   private firstDisplay: boolean = true
   private timer: number = -1
   private request: number = 0
-  private routeM: RouteMotion = new RouteMotion()
+  @Local private routeM: RouteMotion = new RouteMotion()
 
   get filtered(): boolean {
     return !!(this.yearText || this.city || this.formatText || this.cinemaName || this.onlyPhoto || this.sortIndex)

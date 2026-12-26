@@ -18,7 +18,7 @@ export struct PosterChooser {
   private generation: number = 0
   private title: string = ''
   private scroller: Scroller = new Scroller()
-  private routeM: RouteMotion = new RouteMotion()
+  @Local private routeM: RouteMotion = new RouteMotion()
 
   @Computed
   get movie(): Film | undefined {

@@ -23,7 +23,7 @@ export struct SharePreview {
   private photos?: ReportArt
   private host: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext
   private scroll: Scroller = new Scroller()
-  private routeM: RouteMotion = new RouteMotion()
+  @Local private routeM: RouteMotion = new RouteMotion()
 
   aboutToAppear(): void {
     this.year = this.journal.shareYear

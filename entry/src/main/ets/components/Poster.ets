@@ -1,6 +1,6 @@
 import { LengthMetrics } from '@kit.ArkUI'
 import { common } from '@kit.AbilityKit'
-import { coverImage } from '../model/FilmCatalog'
+import { cachedCoverUri, coverImage } from '../model/FilmCatalog'
 import { Film } from '../model/Library'
 import { logos } from '../model/Logos'
 import { amber, ink, mono, muted, serif, iconColor, themeColor } from './Design'
@@ -19,11 +19,14 @@ export struct CoverImage {
   @Monitor('path', 'pixels')
   load(): void {
     const job = ++this.job
-    this.source = ''
-    if (!this.path) { return }
+    if (!this.path) {
+      this.source = ''
+      return
+    }
     const host = this.getUIContext().getHostContext() as common.UIAbilityContext
+    this.source = cachedCoverUri(host.cacheDir, this.path, this.pixels)
     coverImage(host.cacheDir, this.path, this.pixels, (uri: string): void => {
-      if (job === this.job) { this.source = uri }
+      if (job === this.job && uri && uri !== this.source) { this.source = uri }
     })
   }
 

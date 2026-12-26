@@ -28,7 +28,7 @@ export struct SettingsPanel {
 
   private versionName: string = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).versionName
   private versionCode: number = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).versionCode
-  private routeM: RouteMotion = new RouteMotion()
+  @Local private routeM: RouteMotion = new RouteMotion()
 
   @Computed
   get services(): string {
@@ -147,7 +147,7 @@ export struct SettingsPanel {
 @ComponentV2
 export struct ImportPanel {
   @Require @Param journal: Journal
-  private routeM: RouteMotion = new RouteMotion()
+  @Local private routeM: RouteMotion = new RouteMotion()
 
   private replace(): void {
     this.getUIContext().showAlertDialog({
@@ -222,7 +222,7 @@ export struct SyncPanel {
   @Local phrase: string = ''
   @Local auto: boolean = false
   @Local includeKeys: boolean = false
-  private routeM: RouteMotion = new RouteMotion()
+  @Local private routeM: RouteMotion = new RouteMotion()
 
   aboutToAppear(): void {
     const config = this.journal.keys.sync

@@ -110,7 +110,7 @@ export struct Titles {
   @Local report?: TitleDesk
   private request: number = 0
   private timer: number = -1
-  private routeM: RouteMotion = new RouteMotion()
+  @Local private routeM: RouteMotion = new RouteMotion()
 
   @Computed
   get ignored(): Set<string> {
@@ -255,7 +255,7 @@ export struct TitleRename {
   @Local target: string = ''
   @Local change?: TitleChange
   private generation: number = 0
-  private routeM: RouteMotion = new RouteMotion()
+  @Local private routeM: RouteMotion = new RouteMotion()
 
   aboutToAppear(): void { this.preview(this.journal.titleTarget) }
 

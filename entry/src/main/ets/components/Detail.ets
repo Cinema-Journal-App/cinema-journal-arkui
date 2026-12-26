@@ -7,7 +7,7 @@ import { FilmSection } from './FilmSection'
 import { CoverImage, Poster } from './Poster'
 import { ArchivedTicket } from './TicketImage'
 import { TicketStub } from './Ticket'
-import { confirmDelete, iconColor, ink, muted, paper, paperTint, themeColor } from './Design'
+import { confirmDelete, floatingTitle, iconColor, ink, muted, paper, paperTint, themeColor } from './Design'
 import { DetailActions } from './DetailActions'
 import {
   clamp, clickLanding, clickPaperEnd, detailCornerStart, detailEntryMillis, detailEntryPaperFrame, detailExitMillis,
@@ -216,6 +216,7 @@ export class DetailMotion {
   }
 
   contentAlpha(): number {
+    if (!this.ready) { return 0 }
     if (this.mode === 'exitFallback') { return this.frame().alpha }
     if (this.mode === 'enter' && !this.reopening && !this.hasSourceFrame()) {
       return segment(this.open, 0.05, 0.55)
@@ -294,12 +295,7 @@ export class DetailMotion {
 
   // 退场后段让点击穿透到底页，落下后（甚至尚未移除详情时）即可立即点下一场。
   passThrough(): boolean {
-    if (this.mode === 'exitClick') { return this.clickExit >= textExitEnd }
-    if (this.mode === 'exitFallback') { return this.pull >= 0.18 }
-    if (this.mode === 'pullExit') {
-      return segment(this.pull, this.turn, 1) > 0.3 || this.landingValue() >= 0.35
-    }
-    return false
+    return this.isExiting()
   }
 
   landingValue(): number {
@@ -309,8 +305,8 @@ export class DetailMotion {
 
   contentGone(): boolean {
     if (this.mode === 'exitClick') { return this.clickExit >= textExitEnd }
-    if (this.mode === 'exitFallback') { return this.pull >= textExitEnd }
-    if (this.mode === 'pullExit') { return this.landingValue() >= 0.5 }
+    if (this.mode === 'exitFallback') { return this.pull >= 0.92 }
+    if (this.mode === 'enter' && this.enterTarget < 1 && this.flyVisible) { return true }
     return false
   }
 
@@ -377,6 +373,7 @@ struct DetailPageContent {
       }
     }.id('detailScroll-' + this.liveFilm.record.id).scrollBar(BarState.Off).align(Alignment.Top).width('100%').height('100%')
     .edgeEffect(EdgeEffect.None)
+    .hitTestBehavior(this.motion.passThrough() ? HitTestMode.None : HitTestMode.Default)
     .onDidScroll((): void => {
       this.onScrollTop(this.pageIndex, this.scroller.currentOffset()?.yOffset ?? 0)
     })
@@ -461,23 +458,29 @@ struct DetailBackdrop {
 struct FlyingPosterView {
   @Require @Param motion: DetailMotion
 
+  private flyW(): number { return Math.max(1, this.motion.flyRect().width) }
+  private flyH(): number { return Math.max(1, this.motion.flyRect().height) }
+  private sx(): number { return this.flyW() / Math.max(1, this.motion.posterLocal.width) }
+  private sy(): number { return this.flyH() / Math.max(1, this.motion.posterLocal.height) }
+  private radii(): BorderRadiuses {
+    const lc = this.motion.flyLeftCorner()
+    const rc = this.motion.flyRightCorner()
+    return { topLeft: lc, bottomLeft: lc, topRight: rc, bottomRight: rc }
+  }
+
   build() {
     if (this.motion.flyVisible && this.motion.flyFilm) {
-      // 外层定位 → 内层缩放 → 内层 PathShape 椭圆弧裁切，非等比缩放时圆角依然精确。
       Stack({ alignContent: Alignment.TopStart }) {
         Stack({ alignContent: Alignment.TopStart }) {
           Poster({ film: this.motion.flyFilm!, posterWidth: this.motion.posterLocal.width,
             posterHeight: this.motion.posterLocal.height, corner: 0, lift: 0, pixels: 500 })
-          .clipShape(roundedRectShape(this.getUIContext(), 0, 0, this.motion.posterLocal.width, this.motion.posterLocal.height,
-            this.motion.flyLeftCorner() / Math.max(0.01, this.motion.flyRect().width / Math.max(1, this.motion.posterLocal.width)),
-            this.motion.flyLeftCorner() / Math.max(0.01, this.motion.flyRect().height / Math.max(1, this.motion.posterLocal.height)),
-            this.motion.flyRightCorner() / Math.max(0.01, this.motion.flyRect().width / Math.max(1, this.motion.posterLocal.width)),
-            this.motion.flyRightCorner() / Math.max(0.01, this.motion.flyRect().height / Math.max(1, this.motion.posterLocal.height))))
+            .scale({ x: this.sx(), y: this.sy(), centerX: 0, centerY: 0 })
         }
-        .width(this.motion.posterLocal.width).height(this.motion.posterLocal.height)
-        .scale({ x: this.motion.flyRect().width / Math.max(1, this.motion.posterLocal.width),
-          y: this.motion.flyRect().height / Math.max(1, this.motion.posterLocal.height), centerX: 0, centerY: 0 })
-      }.width(this.motion.posterLocal.width).height(this.motion.posterLocal.height)
+        .width(this.flyW()).height(this.flyH())
+        .borderRadius(this.radii()).clip(true)
+      }
+      .width(this.flyW()).height(this.flyH())
+      .borderRadius(this.radii())
       .position({ x: this.motion.flyRect().x, y: this.motion.flyRect().y })
       .shadow({ radius: 14 * this.motion.shadowLiftFactor(), offsetY: 7 * this.motion.shadowLiftFactor(), color: '#33000000' })
       .hitTestBehavior(HitTestMode.None).accessibilityLevel('no-hide-descendants').id('detailFlyingPoster')
@@ -545,6 +548,15 @@ export struct Detail {
     this.session = this.journal.detailSession
     this.focusSelection()
     this.motion.pagePos = this.positionIndex
+    const initW = this.journal.navWidthVp > 0 ? this.journal.navWidthVp : this.windowWidthVp()
+    const initH = this.journal.navHeightVp > 0 ? this.journal.navHeightVp : this.windowHeightVp()
+    if (initW > 0 && initH > 0) {
+      this.motion.stageW = initW
+      this.motion.stageH = initH
+      this.wide = initW >= 768
+      this.motion.wide = this.wide
+      this.motion.posterLocal = this.expectedPosterLocal(initW, this.wide)
+    }
     this.journal.lifting = ''
     this.journal.tearing = ''
     this.journal.tearProgress = 0
@@ -649,11 +661,26 @@ export struct Detail {
     return this.motion.posterLocal
   }
 
+  private expectedPosterLocal(w: number, wide: boolean): RectVp {
+    const ins = this.journal.insets
+    if (wide) {
+      const rowW = Math.min(w, 1000)
+      const rowLeft = (w - rowW) / 2
+      return { x: rowLeft + ins.left + 32, y: ins.top + 72, width: 320, height: 480 }
+    }
+    return { x: (w + ins.left - ins.right - 210) / 2, y: ins.top + 72, width: 210, height: 315 }
+  }
+
   private updatePosterLocal(): void {
     // 仅在页面未做下拉/收束缩放时采样静止布局位置，避免把变换结果反复当布局结果。
-    if (this.motion.mode === 'open' || (this.motion.mode === 'enter' && this.motion.open <= 0.001)) {
+    const f = this.motion.frame()
+    const untransformed = Math.abs(f.scaleX - 1) < 0.001 && Math.abs(f.tx) < 0.5 && Math.abs(f.ty) < 0.5
+    if (untransformed && (this.motion.mode === 'open' || (this.motion.mode === 'enter' && !this.motion.reopening))) {
       const r = this.measureDetailPosterLocal()
-      if (r.width > 20 && r.height > 20) { this.motion.posterLocal = r }
+      const expectedW = this.wide ? 320 : 210
+      if (r.width > 20 && r.height > 20 && Math.abs(r.width - expectedW) < 2) {
+        this.motion.posterLocal = r
+      }
     }
   }
 
@@ -673,6 +700,7 @@ export struct Detail {
         }
       }
     }
+    const sizeChanged = Math.abs(w - this.motion.stageW) > 1 || Math.abs(h - this.motion.stageH) > 1
     const changed = this.lastStageW > 0 && (Math.abs(w - this.lastStageW) > 20 || Math.abs(h - this.lastStageH) > 20)
     this.motion.stageW = w
     this.motion.stageH = h
@@ -682,13 +710,18 @@ export struct Detail {
     this.lastStageH = h
 
     if (!this.motion.ready) {
-      // 首帧未变换状态下读取详情海报的静止布局位置。
-      this.updatePosterLocal()
+      // 先按当前实际容器尺寸计算精确目标落点；若未发生尺寸跳变再读已挂载节点微调。
+      this.motion.posterLocal = this.expectedPosterLocal(w, this.wide)
+      if (!sizeChanged) { this.updatePosterLocal() }
       this.motion.ready = true
       this.startInitialEntry()
       return
     }
-    this.updatePosterLocal()
+    if (sizeChanged) {
+      this.motion.posterLocal = this.expectedPosterLocal(w, this.wide)
+    } else {
+      this.updatePosterLocal()
+    }
     if (changed) {
       // 窗口尺寸改变使固定坐标失效：重测当前场次落点，正在收束中的改用短距离整页退出。
       if (this.motion.mode === 'pullExit' || this.motion.mode === 'exitClick' || this.motion.mode === 'exitFallback') {
@@ -896,7 +929,7 @@ export struct Detail {
   }
 
   private onFrame(): void {
-    if (!this.alive) { return }
+    if (!this.alive || this.session !== this.journal.detailSession) { return }
     const now = Date.now()
     const dt = clamp(now - this.lastTickMs, 0, 64)
     this.lastTickMs = now
@@ -918,6 +951,7 @@ export struct Detail {
       if (!this.pullActive) {
         this.enterStartMs += 0
         const t = clamp((now - this.enterStartMs) / Math.max(1, this.enterDurMs), 0, 1)
+        if (t < 0.5 && !this.motion.reopening) { this.updatePosterLocal() }
         this.motion.open = lerp(this.enterFromOpen, this.motion.enterTarget, t)
         if (this.motion.isTicketSource && !this.motion.reopening) {
           this.journal.tearProgress = Math.sin(Math.PI * segment(this.motion.open, 0, ticketTearEnd))
@@ -976,7 +1010,7 @@ export struct Detail {
   }
 
   private completeExit(): void {
-    if (this.popScheduled || !this.alive) { return }
+    if (this.popScheduled || !this.alive || this.session !== this.journal.detailSession) { return }
     this.popScheduled = true
     this.stopClock()
     // 先恢复原卡，再立即移除详情（pop(false) 无系统二次动画），先让原卡接手再移除详情。
@@ -1327,93 +1361,103 @@ export struct Detail {
 
   @Builder
   topActions() {
-    if (this.journal.pages.length > 0 && !this.motion.contentGone()) {
+    Stack({ alignContent: Alignment.TopStart }) {
       Column() {
-        DetailActions({
-          positionNumber: this.positionIndex + 1, total: this.journal.pages.length, reduced: this.journal.motionReduced,
-          goBack: (): void => this.requestDismiss(),
-          playFrom: (): void => {
-            if (!this.motion.isExiting()) { this.journal.play(0, this.journal.selected) }
-          },
-          share: (): void => {
-            if (!this.motion.isExiting()) { this.journal.share(this.journal.selected) }
-          },
-          edit: (): void => {
-            if (!this.motion.isExiting() && this.journal.pages[this.positionIndex]) {
-              this.journal.edit(this.journal.pages[this.positionIndex])
+        if (this.journal.pages.length > 0 && !this.motion.contentGone() && this.motion.mode !== 'pullExit') {
+          DetailActions({
+            positionNumber: this.positionIndex + 1, total: this.journal.pages.length, reduced: this.journal.motionReduced,
+            goBack: (): void => this.requestDismiss(),
+            playFrom: (): void => {
+              if (!this.motion.isExiting()) { this.journal.play(0, this.journal.selected) }
+            },
+            share: (): void => {
+              if (!this.motion.isExiting()) { this.journal.share(this.journal.selected) }
+            },
+            edit: (): void => {
+              if (!this.motion.isExiting() && this.journal.pages[this.positionIndex]) {
+                this.journal.edit(this.journal.pages[this.positionIndex])
+              }
             }
-          }
-        })
-      }.width('100%').position({ x: 0, y: 0 }).padding(this.journal.insets.topAndSides)
-      .opacity(this.motion.infoAlpha())
-      .hitTestBehavior(this.motion.actionsVisible() ? HitTestMode.Default : HitTestMode.None)
-      .enabled(!this.motion.isExiting())
+          })
+        }
+      }
+      .width('100%').padding(this.journal.insets.topAndSides)
+      .scale({ x: this.motion.frame().scaleX, y: this.motion.frame().scaleY, centerX: 0, centerY: 0 })
     }
+    .width('100%')
+    .translate({ x: this.motion.frame().tx, y: this.motion.frame().ty })
+    .opacity(this.motion.ready ? this.motion.infoAlpha() : 0)
+    .hitTestBehavior(this.motion.actionsVisible() ? HitTestMode.Default : HitTestMode.None)
+    .enabled(!this.motion.isExiting())
   }
 
   build() {
     NavDestination() {
       Stack({ alignContent: Alignment.TopStart }) {
-        // 外层平移 + 内层以左上角为锚点缩放：局部点 p 的窗口位置为 O_win + (p.x * sx + tx, p.y * sy + ty)。
+        // 外层平移 + 中间层以左上角为锚点缩放：局部点 p 的窗口位置为 O_win + (p.x * sx + tx, p.y * sy + ty)。
         Stack({ alignContent: Alignment.TopStart }) {
           Stack({ alignContent: Alignment.TopStart }) {
-            // 纸面背景层（独立 opacity，不影响飞行封面与正文显隐）
-            Stack() {}
-              .width(this.motion.stageW).height(this.motion.stageH)
-              .backgroundColor(paper)
-              .opacity(this.motion.paperOpacity())
-              .shadow({
-                radius: detailShadow * (1 - this.motion.paperOpacity()) + 12 * this.shadowStrength(),
-                offsetY: 6 * this.shadowStrength(), color: '#22000000'
-              })
+            Stack({ alignContent: Alignment.TopStart }) {
+              // 纸面背景层（独立 opacity，不影响飞行封面与正文显隐）
+              Stack() {}
+                .width(this.motion.stageW).height(this.motion.stageH)
+                .backgroundColor(paper)
+                .opacity(this.motion.paperOpacity())
+                .shadow({
+                  radius: detailShadow * (1 - this.motion.paperOpacity()) + 12 * this.shadowStrength(),
+                  offsetY: 6 * this.shadowStrength(), color: '#22000000'
+                })
 
-            // 翻页外的背景混色层（受同一圆角外框裁切）
-            DetailBackdrop({ journal: this.journal, motion: this.motion, pages: this.journal.pages })
+              // 翻页外的背景混色层（受同一圆角外框裁切）
+              DetailBackdrop({ journal: this.journal, motion: this.motion, pages: this.journal.pages })
 
-            // 翻页容器与顶栏共用纸面圆角外框裁切与透明度
-            if (!this.motion.contentGone()) {
-              Stack({ alignContent: Alignment.TopStart }) {
+              // 翻页容器与顶栏共用纸面圆角外框裁切与透明度
+              if (!this.motion.contentGone()) {
                 Stack({ alignContent: Alignment.TopStart }) {
-                  ForEach(this.visibleSlots(), (slot: PageSlot) => {
-                    DetailPageContent({ film: slot.film, journal: this.journal, motion: this.motion,
-                      pageIndex: slot.index, wide: this.wide,
-                      onScrollTop: (index: number, top: number): void => { this.motion.setScrollTop(index, top) } })
-                    .width(this.motion.stageW).height(this.motion.stageH).position({ x: 0, y: 0 })
-                    .translate({ x: (slot.index - this.motion.pagePos) * this.motion.stageW, y: 0 })
-                  }, (slot: PageSlot): string => slot.film.record.id)
+                  Stack({ alignContent: Alignment.TopStart }) {
+                    ForEach(this.visibleSlots(), (slot: PageSlot) => {
+                      DetailPageContent({ film: slot.film, journal: this.journal, motion: this.motion,
+                        pageIndex: slot.index, wide: this.wide,
+                        onScrollTop: (index: number, top: number): void => { this.motion.setScrollTop(index, top) } })
+                      .width(this.motion.stageW).height(this.motion.stageH).position({ x: 0, y: 0 })
+                      .translate({ x: (slot.index - this.motion.pagePos) * this.motion.stageW, y: 0 })
+                    }, (slot: PageSlot): string => slot.film.record.id)
+                  }
+                  .id('details').width('100%').height('100%').clip(true)
+                  .hitTestBehavior(this.motion.passThrough() ? HitTestMode.None : HitTestMode.Default)
+                  .parallelGesture(PanGesture({ direction: PanDirection.Horizontal, distance: 10 })
+                    .onActionStart((): void => this.onPagePanStart())
+                    .onActionUpdate((e: GestureEvent): void => this.onPagePanUpdate(e.offsetX))
+                    .onActionEnd((e: GestureEvent): void => this.onPagePanEnd(e.velocityX))
+                    .onActionCancel((): void => {
+                      if (this.gestureLock === 'swipe') { this.gestureLock = ''; this.animatePageTo(this.positionIndex) }
+                    }))
+                  .onTouch((e: TouchEvent): void => this.trackPullTouch(e))
                 }
-                .id('details').width('100%').height('100%')
-                .parallelGesture(PanGesture({ direction: PanDirection.Horizontal, distance: 10 })
-                  .onActionStart((): void => this.onPagePanStart())
-                  .onActionUpdate((e: GestureEvent): void => this.onPagePanUpdate(e.offsetX))
-                  .onActionEnd((e: GestureEvent): void => this.onPagePanEnd(e.velocityX))
-                  .onActionCancel((): void => {
-                    if (this.gestureLock === 'swipe') { this.gestureLock = ''; this.animatePageTo(this.positionIndex) }
-                  }))
-                .onTouch((e: TouchEvent): void => this.trackPullTouch(e))
-
-                this.topActions()
+                .width('100%').height('100%')
+                .opacity(this.motion.contentAlpha())
               }
-              .width('100%').height('100%')
-              .opacity(this.motion.contentAlpha())
             }
+            .width(this.motion.stageW).height(this.motion.stageH)
+            .clipShape(this.detailClipShape())
 
-            // 飞行海报独立在纸面透明度之外，纸面淡出不带走海报。
+            // 飞行海报独立在纸面透明度与裁切之外，纸面淡出/裁切不误裁海报，下拉打断时仍随外层缩放平移。
             FlyingPosterView({ motion: this.motion })
           }
           .width(this.motion.stageW).height(this.motion.stageH)
           .scale({ x: this.motion.frame().scaleX, y: this.motion.frame().scaleY, centerX: 0, centerY: 0 })
-          .clipShape(this.detailClipShape())
-          .clip(this.detailClipShape() === undefined)
         }
         .width(this.motion.stageW).height(this.motion.stageH)
         .translate({ x: this.motion.frame().tx, y: this.motion.frame().ty })
+        .opacity(this.motion.ready ? 1 : 0)
       }
       .width('100%').height('100%').id('detailStage')
       .hitTestBehavior(this.motion.passThrough() ? HitTestMode.None : HitTestMode.Default)
       .onAreaChange((oldArea: Area, area: Area): void => { this.onStageArea(area) })
     }
-    .hideTitleBar(true).hideBackButton(true).mode(NavDestinationMode.DIALOG).backgroundColor(Color.Transparent)
+    .title({ builder: this.topActions, height: this.journal.insets.top + 60 }, floatingTitle)
+    .hideBackButton(true).mode(NavDestinationMode.DIALOG).backgroundColor(Color.Transparent)
+    .hitTestBehavior(this.motion.passThrough() ? HitTestMode.None : HitTestMode.Default)
     .onBackPressed((): boolean => { this.requestDismiss(); return true })
     .onWillDisappear((): void => {
       clearTimeout(this.pendingExitTimer)

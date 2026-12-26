@@ -34,7 +34,7 @@ export struct PrivacyPanel {
   @Require @Param journal: Journal
   @Local lang: number = 0
   @Local doc: PrivacyDoc | undefined = undefined
-  private routeM: RouteMotion = new RouteMotion()
+  @Local private routeM: RouteMotion = new RouteMotion()
 
   aboutToAppear(): void {
     try {
@@ -125,7 +125,7 @@ export struct PrivacyPanel {
 @ComponentV2
 export struct CreditsPanel {
   @Require @Param journal: Journal
-  private routeM: RouteMotion = new RouteMotion()
+  @Local private routeM: RouteMotion = new RouteMotion()
 
   build() {
     NavDestination() {

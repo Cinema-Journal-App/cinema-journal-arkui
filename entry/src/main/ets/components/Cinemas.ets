@@ -25,7 +25,7 @@ export struct VenuePage {
   @Local private full: boolean = false
   @Local private fitMap: number = 0
   private request: number = 0
-  private routeM: RouteMotion = new RouteMotion()
+  @Local private routeM: RouteMotion = new RouteMotion()
   private localBack?: () => boolean = undefined
 
   aboutToAppear(): void { this.refresh() }

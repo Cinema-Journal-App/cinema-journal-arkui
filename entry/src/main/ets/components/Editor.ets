@@ -157,7 +157,7 @@ export struct Editor {
   @Local removedElsewhere: boolean = false
   private scroller: Scroller = new Scroller()
   private cinemas: string[] = []
-  private routeM: RouteMotion = new RouteMotion()
+  @Local private routeM: RouteMotion = new RouteMotion()
 
   aboutToAppear(): void {
     const film: Film | undefined = this.journal.editing

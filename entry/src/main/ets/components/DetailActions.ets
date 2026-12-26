@@ -1,4 +1,4 @@
-import { iconColor, ink, line, mono, surface, themeColor, TitleMaterial } from './Design'
+import { iconColor, ink, line, mono, surface, TitleMaterial } from './Design'
 
 @ComponentV2
 export struct DetailActions {
@@ -9,10 +9,6 @@ export struct DetailActions {
   @Event playFrom: () => void = () => {}
   @Event share: () => void = () => {}
   @Event edit: () => void = () => {}
-
-  private tint(): number {
-    return 0xD6000000 + (themeColor(this.getUIContext(), surface) & 0xFFFFFF)
-  }
 
   @Builder
   tool(symbolImage: Resource, label: string, tag: string, action: () => void) {
@@ -27,8 +23,8 @@ export struct DetailActions {
     Row({ space: 10 }) {
       Row() {
         this.tool($r('app.media.action_back'), '返回', 'back', this.goBack)
-      }.width(44).height(44).backgroundColor(this.tint()).border({ color: line, width: 0.8, radius: 22 })
-      .shadow({ radius: 7, color: '#13000000', offsetY: 2 }).attributeModifier(new TitleMaterial(this.reduced))
+      }.width(44).height(44).backgroundColor(surface).borderRadius(22).border({ color: line, width: 0.8 })
+      .shadow({ radius: 10, color: '#14000000', offsetY: 3 }).attributeModifier(new TitleMaterial(this.reduced))
       Row() {
         if (this.total > 0) {
           Text(this.positionNumber + (this.total > 999 || this.total >= 100 && this.getUIContext().fp2px(1) > this.getUIContext().vp2px(1.1) ? '/' : ' / ') + this.total)
@@ -43,8 +39,8 @@ export struct DetailActions {
         this.tool($r('app.media.action_screen'), '从当前场次放映', 'playCurrent', this.playFrom)
         this.tool($r('app.media.action_share'), '分享票根', 'share', this.share)
         this.tool($r('app.media.action_edit'), '编辑记录', 'edit', this.edit)
-      }.backgroundColor(this.tint()).border({ color: line, width: 0.8, radius: 26 })
-      .shadow({ radius: 7, color: '#13000000', offsetY: 2 }).attributeModifier(new TitleMaterial(this.reduced))
+      }.backgroundColor(surface).borderRadius(24).border({ color: line, width: 0.8 })
+      .shadow({ radius: 10, color: '#14000000', offsetY: 3 }).attributeModifier(new TitleMaterial(this.reduced))
     }.height(60).width('100%').padding({ left: 14, right: 14 })
   }
 }

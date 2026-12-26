@@ -26,7 +26,7 @@ export struct StatsPage {
   @Local spend: boolean = false
   private tabs: Scroller = new Scroller()
   private pager: SwiperController = new SwiperController()
-  private routeM: RouteMotion = new RouteMotion()
+  @Local private routeM: RouteMotion = new RouteMotion()
 
   @Computed
   get years(): number[] {
@@ -368,7 +368,7 @@ export struct VisitsPage {
   @Local span: number = 0
   @Local fontScale: number = 1
   private scroller: Scroller = new Scroller()
-  private routeM: RouteMotion = new RouteMotion()
+  @Local private routeM: RouteMotion = new RouteMotion()
 
   @Computed
   get items(): Film[] {

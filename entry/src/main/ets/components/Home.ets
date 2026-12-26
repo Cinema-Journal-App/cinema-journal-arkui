@@ -372,14 +372,16 @@ export struct Home {
     if (journal.motionReduced) { return undefined }
     const fromName = from.name ?? ''
     const toName = to.name ?? ''
-    if (fromName === 'detail' || toName === 'detail' || fromName === 'screening' || toName === 'screening') { return undefined }
-    if (from.mode === NavDestinationMode.DIALOG || to.mode === NavDestinationMode.DIALOG) { return undefined }
     const isPush = operation === NavigationOperation.PUSH
+    if ((isPush && toName === 'detail') || (!isPush && fromName === 'detail')) { return undefined }
+    if (fromName === 'screening' || toName === 'screening') { return undefined }
     const activeIsForm = formRouteNames.includes(isPush ? toName : fromName)
     if (activeIsForm && journal.largeWindow) { return undefined }
+    if ((isPush && to.mode === NavDestinationMode.DIALOG) || (!isPush && from.mode === NavDestinationMode.DIALOG)) { return undefined }
     const w = this.navWidth > 0 ? this.navWidth : 360
     const h = this.navHeight > 0 ? this.navHeight : 800
     const pick = (info: NavContentInfo): RouteMotion | undefined => {
+      if (info.name === 'detail') { return undefined }
       if (!info.name) { return journal.homeMotion }
       return motionFor(info.navDestinationId ?? '')
     }

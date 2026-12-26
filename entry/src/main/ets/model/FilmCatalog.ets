@@ -240,9 +240,36 @@ export class FilmCatalog {
   }
 }
 
+const uriCache = new Map<string, string>()
 const images = new Map<string, Promise<string>>()
 const waiting: Array<() => void> = []
 let downloads = 0
+
+export function cachedCoverUri(cacheDir: string, path: string, pixels: number): string {
+  if (!path || !path.startsWith('/') || path.slice(1).includes('/')) { return '' }
+  const sizes: number[] = [pixels, 342, 500, 154]
+  const seen = new Set<number>()
+  const base = cacheDir + '/Posters/'
+  for (const size of sizes) {
+    if (seen.has(size)) { continue }
+    seen.add(size)
+    const key = size + ':' + path
+    const hit = uriCache.get(key)
+    if (hit) { return hit }
+    const local = base + 'w' + size + path
+    try {
+      if (fileIo.accessSync(local)) {
+        const uri = fileUri.getUriFromPath(local)
+        uriCache.set(key, uri)
+        if (size >= pixels) { uriCache.set(pixels + ':' + path, uri) }
+        return uri
+      }
+    } catch {
+      // 未缓存或暂不可读时继续检查其他尺寸。
+    }
+  }
+  return ''
+}
 
 async function fetchImage(path: string, name: string): Promise<string> {
   if (downloads >= 4) { await new Promise<void>((ready: () => void): void => { waiting.push(ready) }) }
@@ -267,7 +294,10 @@ export async function coverImage(cacheDir: string, path: string, pixels: number,
     for (const size of sizes) {
       const local = base + 'w' + size + path
       if (await fileIo.access(local)) {
-        show(fileUri.getUriFromPath(local))
+        const uri = fileUri.getUriFromPath(local)
+        uriCache.set(size + ':' + path, uri)
+        if (size >= pixels) { uriCache.set(pixels + ':' + path, uri) }
+        show(uri)
         if (size >= pixels) { return }
         break
       }
@@ -276,9 +306,15 @@ export async function coverImage(cacheDir: string, path: string, pixels: number,
     if (!current) {
       current = fetchImage(file, name)
       images.set(file, current)
-      try { show(await current) } finally { images.delete(file) }
+      try {
+        const uri = await current
+        uriCache.set(pixels + ':' + path, uri)
+        show(uri)
+      } finally { images.delete(file) }
     } else {
-      show(await current)
+      const uri = await current
+      uriCache.set(pixels + ':' + path, uri)
+      show(uri)
     }
   } catch {
     // 保留小图或文字封面。

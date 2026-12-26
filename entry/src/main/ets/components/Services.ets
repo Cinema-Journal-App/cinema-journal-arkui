@@ -71,7 +71,7 @@ export struct KeysPanel {
   @Require @Param journal: Journal
   @Local tmdb?: string
   @Local omdb?: string
-  private routeM: RouteMotion = new RouteMotion()
+  @Local private routeM: RouteMotion = new RouteMotion()
 
   build() {
     NavDestination() {
@@ -123,7 +123,7 @@ export struct VisionPanel {
   @Local gateway: string = ''
   @Local apiKey: string = ''
   @Local modelName: string = ''
-  private routeM: RouteMotion = new RouteMotion()
+  @Local private routeM: RouteMotion = new RouteMotion()
   private secrets: Record<string, string> = {}
   private models: Record<string, string> = {}
 
