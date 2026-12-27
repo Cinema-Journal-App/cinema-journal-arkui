@@ -54,13 +54,16 @@ if kind in ('uitest', 'data', 'tickets') and not args.release:
               fillField(this.getUIContext().getHostContext() as common.UIAbilityContext, this.keyName, this.input, this.fieldText.length)
             })""")
         model = main / 'ets/model'
-        shutil.copy2(root / 'scripts/DeviceTickets.ets', model)
         tickets = model / 'TicketForm.ets'
         tickets.write_text(tickets.read_text().replace('return selectTicket()', "return loadTicket(host.filesDir + '/sample.jpg')"))
-        reader = model / 'TicketReader.ets'
-        source = "import { ticketLines, ticketCodes } from './DeviceTickets'\n" + reader.read_text()
-        source = source.replace('await readLines(pixels)', 'await ticketLines(cache)')
-        reader.write_text(source.replace('await findCodes(pixels, cache)', 'await ticketCodes(pixels, cache)'))
+        recognition = model / 'TicketRecognition.ets'
+        source = recognition.read_text().replace('export async function findCodes(', 'async function scanCodes(')
+        source = source.replace('ready = await textRecognition.init()', 'ready = true')
+        source = source.replace('if (ready) { await textRecognition.release() }', '')
+        source = source.replace('textRecognition.recognizeText({ pixelMap: pixels })', "ticketLines('lines')")
+        source = source.replace('textRecognition.recognizeText({ pixelMap: upright })', "ticketLines('aligned')")
+        imports, body = source.split('\n\n', 1)
+        recognition.write_text(imports + '\n' + (root / 'scripts/DeviceTickets.ets').read_text() + '\n' + body)
     form.write_text(code)
     if kind in ('data', 'tickets'):
         components = main / 'ets/components'

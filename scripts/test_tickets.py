@@ -15,9 +15,19 @@ samples = core / 'fixtures/tickets'
 
 
 class Tickets(DataCase):
-    def sample(self, name='month'):
+    def text_boxes(self, boxes, name='lines', tilt=0):
+        lines = []
+        for box in boxes:
+            x, y, w, h = (box[k] for k in ('x', 'y', 'width', 'height'))
+            corners = [(x, y), (x + w, y + tilt), (x + w, y + h + tilt), (x, y + h)]
+            lines.append(dict(value=box['text'], words=[], cornerPoints=[dict(x=a, y=b) for a, b in corners]))
+        path = self.base / (name + '.json')
+        path.write_text(json.dumps(dict(value='', blocks=[dict(value='', lines=lines)]), ensure_ascii=False))
+        ui.hdc('file', 'send', '-b', ui.bundle, path, cache + '/' + path.name)
+
+    def sample(self, name='month', tilt=0):
         self.put('sample.jpg', (samples / (name + '.jpg')).read_bytes())
-        ui.hdc('file', 'send', '-b', ui.bundle, samples / (name + '.lines.json'), cache + '/lines.json')
+        self.text_boxes(json.loads((samples / (name + '.lines.json')).read_text()), tilt=tilt)
 
     def album(self, name='month', expected='本机识别完成'):
         self.sample(name)
@@ -105,6 +115,42 @@ class Tickets(DataCase):
         self.find('counts')
         row, = self.payload()['records']
         self.assertEqual((row['title'], row['date'], row['seat']), ('月光邮局', '2026.10.08', '6排9座'))
+
+    def test_hall_and_seat_under_separate_headings(self):
+        self.steps('emptyAdd')
+        self.put('sample.jpg', (samples / 'month.jpg').read_bytes())
+        rows = [
+            ('片名：雾港来信（国语）', 40, 40), ('示例影城（海滨店）', 40, 110),
+            ('放映日期：20261004', 40, 180), ('影厅', 40, 250), ('座位', 440, 250),
+            ('杜比影院', 40, 320), ('C排7号', 440, 320), ('服务费 5元', 40, 390),
+            ('票价 68元', 40, 460), ('实付 0元', 40, 530)
+        ]
+        lines = [dict(text=text, x=x, y=y, width=320, height=42) for text, x, y in rows]
+        # 转正后看清了日期和厅名，座位只在原图中读到。
+        original = [b for b in lines if not b['text'].startswith(('放映日期', '杜比影院'))]
+        self.text_boxes(original, tilt=90)
+        self.text_boxes([b for b in lines if b['text'] != 'C排7号'], 'aligned')
+        self.steps('scan-album')
+        self.find('本机识别完成', 15)
+        self.steps('save')
+        self.find('counts')
+        row, = self.payload()['records']
+        self.assertEqual((row['title'], row['date'], row['cinema']),
+                         ('雾港来信', '2026.10.04', '示例影城（海滨店）'))
+        self.assertEqual((row['hall'], row['seat'], row['price']), ('杜比影院', 'C排7座', 0))
+        self.image(row['id'])
+
+    def test_failed_second_read_keeps_original_lines(self):
+        self.steps('emptyAdd')
+        # 负倾角触发转正，不提供第二次识别结果。
+        self.sample(tilt=-105)
+        self.steps('scan-album')
+        self.find('本机识别完成', 15)
+        self.steps('save')
+        self.find('counts')
+        row, = self.payload()['records']
+        self.assertEqual((row['title'], row['date'], row['seat'], row['price']),
+                         ('晚风吹过', '2026.07.18', '6排9座', 68))
 
     def test_rotated_and_replace(self):
         self.steps('emptyAdd')

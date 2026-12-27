@@ -5,7 +5,7 @@ import { allowedEndpoint, BackupOptions, Credentials, FilmProvider, ReaderConfig
 import { Movie, localDay } from './Library'
 import { RemoteTransport } from './RemoteTransport'
 import { fitTicket } from './TicketPhotos'
-import { TicketBox, findCodes, coverCodes, readLines } from './TicketRecognition'
+import { TicketBox, TicketReading, findCodes, coverCodes, readLines } from './TicketRecognition'
 
 interface ParsedOCR {
   fullText: string
@@ -116,7 +116,7 @@ export class TicketReader {
     }
 
     progress('正在读取票面文字…')
-    let lines: TicketBox[] = []
+    let reading: TicketReading = { aligned: [], original: [] }
     let boxes: TicketBox[] = []
     let jpeg: string = ''
     let localFailed: boolean = false
@@ -130,7 +130,7 @@ export class TicketReader {
         if (cloud && !notice) { notice = '票码遮盖失败，图片未上传' }
       }
       if (this.cancelled) { return undefined }
-      try { lines = await readLines(pixels) } catch { localFailed = true }
+      try { reading = await readLines(pixels) } catch { localFailed = true }
       if (this.cancelled) { return undefined }
       if (cloud && !notice) {
         try {
@@ -144,11 +144,13 @@ export class TicketReader {
 
     if (this.cancelled) { return undefined }
     // 识票相对首行计算片名位置。码框和图片仍用原始像素坐标。
+    const lines = reading.aligned
     if (lines.length) {
       const top = Math.min(...lines.map((line: TicketBox): number => line.y))
       for (const line of lines) { line.y -= top }
     }
-    const local = JSON.parse(core.parseTicketOcr(JSON.stringify(lines), JSON.stringify(regions), today)) as ParsedOCR
+    const input = reading.original.length ? JSON.stringify(reading) : JSON.stringify(lines)
+    const local = JSON.parse(core.parseTicketOcr(input, JSON.stringify(regions), today)) as ParsedOCR
     let response: string = 'null'
     if (jpeg && service) {
       progress('正在使用 ' + model + ' 识别…')

@@ -56,22 +56,65 @@ export async function coverCodes(pixels: image.PixelMap, boxes: TicketBox[], bla
   }
 }
 
-async function recognize(pixels: image.PixelMap): Promise<TicketBox[]> {
+export interface TicketReading {
+  aligned: TicketBox[]
+  original: string[]
+}
+
+function textBoxes(result: textRecognition.TextRecognitionResult): TicketBox[] {
+  const lines: TicketBox[] = []
+  for (const block of result.blocks) {
+    for (const line of block.lines) {
+      const text = line.value.trim()
+      if (!text || line.cornerPoints.length < 2) { continue }
+      const box = bounds(line.cornerPoints.map((p: textRecognition.PixelPoint): number => p.x),
+        line.cornerPoints.map((p: textRecognition.PixelPoint): number => p.y))
+      box.text = text
+      lines.push(box)
+    }
+  }
+  return lines
+}
+
+// 取长行上边缘倾角的中位数，避免副券的竖排小字左右整张票的方向。
+function textAngle(result: textRecognition.TextRecognitionResult): number {
+  const angles: number[] = []
+  for (const block of result.blocks) {
+    for (const line of block.lines) {
+      if (line.value.trim().length < 4 || line.cornerPoints.length < 2) { continue }
+      const start = line.cornerPoints[0]
+      const end = line.cornerPoints[1]
+      angles.push(Math.atan2(end.y - start.y, end.x - start.x) * 180 / Math.PI)
+    }
+  }
+  if (angles.length < 3) { return 0 }
+  angles.sort((a: number, b: number): number => a - b)
+  return angles[Math.floor(angles.length / 2)]
+}
+
+async function recognize(pixels: image.PixelMap): Promise<TicketReading> {
   let ready: boolean = false
   try {
     ready = await textRecognition.init()
     if (!ready) { throw new Error('本机文字识别未就绪') }
     const result = await textRecognition.recognizeText({ pixelMap: pixels })
-    const lines: TicketBox[] = []
-    for (const block of result.blocks) {
-      for (const line of block.lines) {
-        const box = bounds(line.cornerPoints.map((p: textRecognition.PixelPoint): number => p.x),
-          line.cornerPoints.map((p: textRecognition.PixelPoint): number => p.y))
-        box.text = line.value
-        lines.push(box)
-      }
+    const lines = textBoxes(result)
+    const angle = textAngle(result)
+    if (Math.abs(angle) > 4) {
+      let upright: image.PixelMap | undefined
+      try {
+        // 只转动识别用的副本，上传遮码和原图留档仍用原坐标。
+        upright = await pixels.clone()
+        await upright.rotate(-angle)
+        const aligned = textBoxes(await textRecognition.recognizeText({ pixelMap: upright }))
+        if (aligned.length) {
+          return { aligned: aligned, original: lines.map((line: TicketBox): string => line.text ?? '') }
+        }
+      } catch {
+        // 重读失败时继续使用原图的文字。
+      } finally { await upright?.release() }
     }
-    return lines
+    return { aligned: lines, original: [] }
   } catch {
     throw new Error('本机文字识别暂不可用')
   } finally {
@@ -81,8 +124,8 @@ async function recognize(pixels: image.PixelMap): Promise<TicketBox[]> {
 
 // Core Vision 共用一个识别器，取消后的下一张等待上一张释放。
 let recognition: Promise<void> = Promise.resolve()
-export function readLines(pixels: image.PixelMap): Promise<TicketBox[]> {
-  const job = recognition.then((): Promise<TicketBox[]> => recognize(pixels))
+export function readLines(pixels: image.PixelMap): Promise<TicketReading> {
+  const job = recognition.then((): Promise<TicketReading> => recognize(pixels))
   recognition = job.then((): void => {}).catch((): void => {})
   return job
 }
