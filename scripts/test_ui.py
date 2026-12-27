@@ -119,22 +119,9 @@ class DeviceCase(unittest.TestCase):
             time.sleep(0.1)
 
     def openMore(self):
-        # P2.2.2 起菜单改为带动画的自定义 bindPopup，jumpYear 会切到弹层内年份子页（无 layout-tickets）。
-        # 关闭过渡期间旧节点可能短暂留在 dump 中，故用间隔 0.2s 的连续两帧确认主菜单稳定打开。
-        for _ in range(8):
-            ids = {v.get('id') for v in self.dump()}
-            if 'layout-tickets' in ids and 'layout-wall' in ids and 'menuAdd' in ids:
-                time.sleep(0.2)
-                ids2 = {v.get('id') for v in self.dump()}
-                if 'layout-tickets' in ids2 and 'layout-wall' in ids2:
-                    return
-            elif 'yearMenuBack' in ids or 'columnMenuBack' in ids:
-                self.tap('yearMenuBack' if 'yearMenuBack' in ids else 'columnMenuBack')
-                time.sleep(0.35)
-                continue
+        if not any(v['id'] == 'layout-wall' for v in self.dump()):
             self.tap('more')
-            time.sleep(0.55)
-        self.find('layout-tickets', limit=3)
+        self.find('layout-tickets', kind='MenuItem')
 
     def tap(self, key):
         event('click', *center(self.find(key)))
@@ -176,8 +163,25 @@ class Journal(DeviceCase):
         self.start()
         self.find('No.')
         self.openMore()
+        self.assertEqual(self.find('layout-tickets')['selected'], 'true')
+        self.assertEqual(self.find('layout-wall')['selected'], 'false')
         self.tap('layout-wall')
         self.find('film-p02')
+
+    def test_theme_menu(self):
+        self.reset()
+        self.openMore()
+        self.tap('menuTheme')
+        self.find('menuTheme-0', kind='MenuItem')
+        original = next(v['id'] for v in self.dump()
+                        if v['id'].startswith('menuTheme-') and v['selected'] == 'true')
+        target = 'menuTheme-2' if original == 'menuTheme-1' else 'menuTheme-1'
+        self.tap(target)
+        self.openMore()
+        self.tap('menuTheme')
+        selected = self.find(target, kind='MenuItem')['selected']
+        self.tap(original)
+        self.assertEqual(selected, 'true')
 
     def test_month_menu(self):
         self.reset()

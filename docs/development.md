@@ -28,16 +28,17 @@ hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.arkui -a EntryAbility
 ## 实现
 
 - `EntryAbility` 开启全屏布局。`model/WindowLayout.ets` 监听系统栏、挖孔、导航条和键盘的避让区，将像素换算为 vp。键盘弹出时，窗口缩至键盘上沿，表单停止额外预留手势区。首页、详情和地图铺满窗口，工具栏和浮动按钮单独避让。放映期间隐藏系统栏，回到片库后恢复主题配色和控件位置。
-- 应用以 API 26 为目标，最低支持 API 23。`entry/src/main/module.json5` 开启[系统沉浸光感](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/arkts-immersive-light-sense-enable/)。设备支持时，首页、详情、搜索、统计、片名和地图通过[原生标题栏](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/arkts-immersive-light-sense-component-adaptation/)使用薄材质，更多菜单由弹窗绘制厚材质。其他设备使用主题底色。「减少动态效果」保留材质，关闭额外交互光效。
+- 应用以 API 26 为目标，最低支持 API 23。`entry/src/main/module.json5` 开启[系统沉浸光感](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/arkts-immersive-light-sense-enable/)。设备支持时，首页、详情、搜索、统计、片名和地图通过[原生标题栏](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/arkts-immersive-light-sense-component-adaptation/)使用薄材质，首页「更多」使用系统菜单的厚材质。「减少动态效果」保留材质，关闭额外交互光效。
 - `components/Design.ets` 的 `FloatingMaterial` 用于搜索框、表单按钮、年份滑块和地图切换键。浮层使用半透明主题底色与局部磨砂。放映底部的播放键组位于横向 `Tabs` 的底栏内，支持[沉浸光感](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/arkts-immersive-light-sense-component-adaptation/)的设备使用深色系统材质，白色图标和琥珀色选中态固定。其余设备和原图查看使用深色的 `MediaMaterial`。原图双击以触点为中心缩放，捏合或拖动可接管当前画面。
 - `entry/src/main/ets/pages/Index.ets` 管理导航、启动错误与跨日刷新。`model/Journal.ets` 管理编辑、详情范围和 6 秒撤销。`model/Library.ets` 在 TaskPool 调用 N-API，对快照执行读写、准备和提交。成功写入应用私有目录的 `snapshot.json` 后再更新界面。
+- 首页「更多」通过 `bindMenu` 打开原生 `Menu`。按压反馈、子菜单展开和收起由系统处理。布局、海报列数和主题的勾选状态取自当前偏好。
 - `components/Home.ets` 和 `model/HomeFeed.ets` 按扣除安全区后的可用宽度排版。小于 600 vp 时可选自动或 2 到 4 列，达到 600 vp 时可选自动或 3 到 8 列。两套选择只保存在本机。窗口变窄或字号变大时，按可容纳列数显示，空间恢复后重新使用原设置。重排保留首个可见场次和行偏移，详情打开期间优先保留当前场次。
 - `components/SearchPage.ets` 和首页共用 `TileLayout`，以 `Repeat` 按可见范围加载结果。`model/Discovery.ets` 通过 TaskPool 搜索和计算片名建议。点首页「部电影」打开 `Titles`，可预览、纠错和恢复忽略项。
 - `FormSheet` 统一处理表单的进退场。手机上全屏表单从底部进出，宽屏表单居中淡入淡出，嵌套时共用一层遮罩。普通子页从侧面进出。应用跟随鸿蒙的「减少动态效果」设置，开启时跳过这两类转场。
 - `StatsPage` 点选年份时直接跳到目标页。横滑超过半页就预选相邻年份，松手后以实际落页为准。窗口缩放时保持选中年份可见。页面按年份创建，按可见范围排版榜单和日历。`model/Statistics.ets` 在 TaskPool 调用 Rust 的 `computeStats`，按榜单中各影院的最近观影日期选取标识。影院、二刷榜和具体日期都可下钻。
 - `ShareArt` 在离屏画布排版，`Share` 使用 Image Kit 输出 1200 像素宽的 PNG。切换样式保留预览位置，横竖版按各自宽高比交接。当前图片解码后启用 SaveButton 和 Share Kit，保存与分享使用预览中的同一文件。
-- `Detail` 和 `TicketMotion` 以场次海报框为基准，同步缩放背景和海报。票根先撕开副券，封面按实时宽高比裁切。首页和详情的标题栏按钮在原位切换，页码随手势淡出。正文、影片资料和相邻页分帧排版。左缘 36 vp 内右滑返回，其他位置横滑翻页。详情展开时也能下拉，正文滚动后仍可从顶部下拉。收回时跟踪原海报，落点不可见时在原处淡出。系统开启「减少动态效果」时直接切换页面。
-- `model/MotionClock.ets` 为详情和放映共用显示时钟。转场按前台显示帧的时间戳推进，默认在动画结束后停止请求。支持高刷新率的设备可在「设置 → 高级」选择尽可能跑满屏幕最高刷新率，前台持续请求，后台暂停。设置页采样显示时钟的回调频率，实际屏幕刷新率由系统调节。
+- `Detail` 和 `TicketMotion` 以场次海报框为基准，同步缩放背景和海报。票根先撕开副券，封面按实时宽高比裁切。首页标识与详情页码按展开进度交替淡入淡出。收回时，渐变、标识和按钮保持在海报上方，海报落位后一起交还首页。正文、影片资料和相邻页分帧排版。左缘 36 vp 内右滑返回，其他位置横滑翻页。详情展开时也能下拉，正文滚动后仍可从顶部下拉。翻页后点返回，若需滚动列表露出相邻行，读到当前场次卡片位置的第一帧就开始收回。落点不可见时在原处淡出。系统开启「减少动态效果」时直接切换页面。
+- 详情和放映共用 `model/MotionClock.ets` 的显示时钟。前台动画按显示帧的时间戳推进，自动请求当前屏幕支持的最高刷新率。最后一个动画结束或应用进入后台时停止请求。实际刷新率由系统调节。
 - `ScreeningPage` 仅在前台放映时计时、保持常亮。键盘和触摸共用当前放映位置。翻面按实际转角切换海报和票根，再次点按从当前角度折返。放映和详情按横向滑动距离混合相邻海报的背景色。
 - `FilmSection` 显示影片资料和评分，点海报进入 `PosterChooser`。`FilmCatalog` 在应用缓存目录保留海报与资料。自动搜索最多并发 3 次，提交前对照最新片库保留手选结果。
 - 片库可离线编辑。`model/Accounts.ets` 用 [Asset Store Kit](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/asset-js-add) 分开存储同步配置、影片服务与各识票服务的 Key，`journal` 偏好保存非敏感设置和上次同步时间。`model/Transfer.ets` 通过 [DocumentViewPicker](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-file-picker) 选择文件，在 TaskPool 解析预览、合并或替换、写入备份。
@@ -53,9 +54,10 @@ hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.arkui -a EntryAbility
 使用 [36 场示例片库](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1/sample.json)，在主应用中分别切换浅色和深色。
 
 - 浅色界面的状态栏图标为黑色，深色界面和票根原图使用白色。滚动海报墙，打开「更多」。标题栏图标在深浅海报上都应清晰。放映或查看原图后退出，系统栏恢复当前主题，场次保持不变。
+- 打开「更多」，按住任意菜单项，应只有当前行出现圆角高亮。分别切换主题和布局，重新打开菜单应勾选当前值。票根视图不显示海报列数。
 - 点「+」和「更多 → 设置」，底页应留在原位。进入 WebDAV 设置再返回，宽屏弹窗外的背景亮度保持不变。打开统计，横屏选最早的年份再转回竖屏，选中标签应完整显示在两条分隔线之间。
-- 在「更多 → 海报列数」把外屏设为 2 列，展开折叠屏，内屏设为 5 列。滚到年中再折叠、展开，原场次应留在视口内，重启后两种选择各自保留。在内屏点开靠下的海报，合回外屏再返回，应能看到原海报。搜索、统计场次和影院详情使用相同列数。票根按宽度自动排列。
-- 在海报墙和票根列表点开场次，展开中从顶栏下拉返回。再次点开，短拉松手后横翻下一场再下拉。列表中的海报应归位，票根圆角外没有矩形底边。
+- 在「更多 → 窄屏海报列数」把外屏设为 2 列，展开折叠屏，在「宽屏海报列数」把内屏设为 5 列。滚到年中再折叠、展开，原场次应留在视口内，重启后两种选择各自保留。在内屏点开靠下的海报，合回外屏再返回，应能看到原海报。搜索、统计场次和影院详情使用相同列数。票根按宽度自动排列。
+- 分别滚动海报墙和票根列表，直到顶栏出现「影见」。点开紧贴顶栏下沿的场次，分别点返回和下拉退出。页码消失后，标识应渐显，左右按钮全程可见，图标颜色稳定。展开中也能从顶栏下拉返回。再次点开，短拉松手后横翻下一场再下拉。列表中的海报应归位，票根圆角外没有矩形底边。
 - 从左边缘慢速短滑松手，页码应保持不变。再从正文中部右滑翻到上一场。滚动正文后从顶栏下拉或从左边缘长滑，应回到对应场次。
 - 统计页连续点选不相邻的年份，再切回同一年。核对选中标签、观影场次、花费和年度报告年份。
 - 首页点「座城市」，横屏点北京标记。返回全部城市，把标记拖向标题栏。引线指向原位置，标记留在标题栏下方，仍能进入北京的影院列表。
@@ -63,7 +65,7 @@ hdc -t "$OHOS_DEVICE" shell aa start -b app.yingjian.arkui -a EntryAbility
 
 ## 界面测试
 
-设置上面的 `OHOS_DEVICE` 后执行 `scripts/test-ui.sh`。UiTest 使用 `app.yingjian.arkui.uitest`，覆盖新增和连续录入、删除撤销、编辑翻页、展开中下拉和侧滑返回、海报列数与布局持久化、校正数据保留、读取保护、写入重试、按月直达、跳年与布局定位，以及日期和票价的无障碍标签。设备使用中文界面，标签测试通过 `hidumper` 读取 ArkUI 窗口树。调试测试包用 ArkUI 的 `TextInputController` 输入片名，主应用保留系统输入法。
+设置上面的 `OHOS_DEVICE` 后执行 `scripts/test-ui.sh`。UiTest 使用 `app.yingjian.arkui.uitest`，覆盖新增和连续录入、删除撤销、编辑翻页、展开中下拉和侧滑返回、菜单选中状态、海报列数与布局持久化、校正数据保留、读取保护、写入重试、按月直达、跳年与布局定位，以及日期和票价的无障碍标签。设备使用中文界面，标签测试通过 `hidumper` 读取 ArkUI 窗口树。调试测试包用 ArkUI 的 `TextInputController` 输入片名，主应用保留系统输入法。
 
 `scripts/test-ui.sh --data` 运行备份、密钥和同步专项测试。每个用例重新安装独立的 `app.yingjian.arkui.data`，通过 hdc 转发到本机临时网盘。样本从该包的 filesDir 读写，在原生表单执行确认、保存、重新打开和同步。专项包的「另存样本」和「回读文件」可通过系统选择器与主应用交换文件。发布包只含正常的文件选择入口。
 

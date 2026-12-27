@@ -61,6 +61,7 @@ export class Journal {
   @Trace overlayCover: boolean = false
   @Trace activeRoute: string = ''
   @Trace detailOpening: boolean = false
+  @Trace homeTitleVisible: boolean = false
   @Trace detailBarVisible: boolean = false
   @Trace navWidthVp: number = 0
   @Trace navHeightVp: number = 0
@@ -194,7 +195,6 @@ export class Journal {
         wide: this.prefs.getSync('widePosterColumns', 0) as number
       }
       this.appearance = this.prefs.getSync('appearance', themeNames[0]) as string
-      this.frames.setFull(this.prefs.getSync('preferFullRefreshRate', false) as boolean)
     } catch {
       console.warn('无法读取显示偏好，使用默认布局')
     }
@@ -243,11 +243,6 @@ export class Journal {
       wide: wide ? count : this.posterColumns.wide
     }
     this.remember(wide ? 'widePosterColumns' : 'posterColumns', count)
-  }
-
-  preferFullRefreshRate(on: boolean): void {
-    this.frames.setFull(on)
-    this.remember('preferFullRefreshRate', on)
   }
 
   private async publish(seed: number, change?: Change): Promise<Edition> {

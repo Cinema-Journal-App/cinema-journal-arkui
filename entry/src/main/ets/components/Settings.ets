@@ -109,26 +109,6 @@ export struct SettingsPanel {
               PanelChoice({ labels: themeNames, chosen: this.journal.appearance, idPrefix: 'theme',
                 selectOption: (name: string): void => this.journal.changeTheme(name) })
             }.panelCard().padding(8)
-            PanelHeading({ caption: '高级' })
-            Column() {
-              if (this.journal.frames.maximum > 60) {
-                SettingSwitch({ caption: '尽可能跑满 ' + this.journal.frames.maximum + ' Hz', switchId: 'fullRefreshRate',
-                  active: this.journal.frames.full, change: (on: boolean): void => this.journal.preferFullRefreshRate(on) })
-                if (this.journal.frames.full) {
-                  SettingLine()
-                  SettingRow({ caption: '当前回调频率', rowId: 'measuredRefreshRate',
-                    detailText: this.journal.frames.measured ? '约 ' + this.journal.frames.measured + ' Hz' : '采样中…' })
-                    .onVisibleAreaChange([0], (visible: boolean): void => this.journal.frames.sample(visible))
-                    .onDisAppear((): void => this.journal.frames.sample(false))
-                }
-              } else {
-                SettingRow({ caption: '当前屏幕最高刷新率', rowId: 'maxRefreshRate',
-                  detailText: this.journal.frames.maximum + ' Hz' })
-              }
-            }.panelCard()
-            if (this.journal.frames.maximum > 60) {
-              PanelHint({ caption: '默认在详情转场和放映切换时请求高刷新率。开启后在前台持续请求最高刷新率，耗电量增加，切到后台自动暂停。回调频率表示系统提供的绘制机会，实际画面帧率可能更低。' })
-            }
             PanelHeading({ caption: '关于' })
             Column() {
               SettingRow({ caption: '观影记录', rowId: 'recordCount', detailText: this.journal.library.items.length + ' 场' })

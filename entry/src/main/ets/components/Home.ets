@@ -3,12 +3,12 @@ import { common } from '@kit.AbilityKit'
 import { Journal } from '../model/Journal'
 import { FeedRow, GridAnchor, HomeFeed, MonthMark, TileLayout } from '../model/HomeFeed'
 import { Film, spokenSummary } from '../model/Library'
-import { EmptyLibrary, Masthead, Toolbar, YearHeading } from './Masthead'
+import { EmptyLibrary, HomeShade, Masthead, Toolbar, YearHeading } from './Masthead'
 import { PosterTile } from './Poster'
 import { Hero } from './Hero'
 import { TicketCard } from './Ticket'
 import { canMinimalReveal, minimalRevealScroll } from './TicketMotion'
-import { accent, amber, confirmDelete, FloatingMaterial, floatingTitle, ink, isDark, onAccent, paper, paperTint, PageFocus } from './Design'
+import { accent, amber, confirmDelete, FloatingMaterial, floatingTitle, ink, isDark, onAccent, paper, PageFocus } from './Design'
 
 @ComponentV2
 export struct Home {
@@ -16,7 +16,6 @@ export struct Home {
   @Require @BuilderParam destination: (name: string) => void
   @Local span: number = 0
   @Local fontScale: number = 1
-  @Local scrolled: boolean = false
   @Local showTimeline: boolean = false
   @Local dragLabel: string = ''
   @Local thumb: number = 0
@@ -96,10 +95,14 @@ export struct Home {
       { extraOffset: LengthMetrics.vp(row === 0 ? 0 : -this.headerHeight) })
   }
 
+  private updateTitle(): void {
+    this.journal.homeTitleVisible = this.first > 0 && this.span >= 292 + 112 * this.fontScale
+  }
+
   private visibleRows(first: number, last: number): void {
     this.first = first
     this.last = last
-    this.scrolled = first > 0
+    this.updateTitle()
     if (!this.dragLabel) {
       const bottom = last === this.feed.rows.length
       this.thumb = bottom ? 1 : first / Math.max(1, this.feed.rows.length)
@@ -241,11 +244,9 @@ export struct Home {
   @Builder
   header() {
     Column() {
-      Toolbar({ journal: this.journal, grid: this.feed, showTitle: this.scrolled,
-        showWordmark: this.span >= 292 + 112 * this.fontScale, jump: (year: number): void => {
-          this.jumpToRow(this.feed.headers.get(year) ?? 0)
-        } })
-        .opacity(this.journal.detailBarVisible ? 0 : 1)
+      Toolbar({ journal: this.journal, grid: this.feed, jump: (year: number): void => {
+        this.jumpToRow(this.feed.headers.get(year) ?? 0)
+      } }).opacity(this.journal.detailBarVisible ? 0 : 1)
     }.width('100%').padding(this.journal.insets.topAndSides)
     .attributeModifier(new PageFocus(this.journal.openForms > 0))
   }
@@ -264,11 +265,8 @@ export struct Home {
         Scroll() { EmptyLibrary({ journal: this.journal }) }.height('100%').width('100%')
           .padding({ top: this.headerHeight, bottom: this.journal.insets.bottom })
       }
-      Row().height(this.headerHeight + 8).width('100%').position({ top: 0 })
-        .linearGradient({ angle: 180, colors: [
-          [paperTint(this.getUIContext(), 'FF'), 0], [paperTint(this.getUIContext(), 'DB'), .39],
-          [paperTint(this.getUIContext(), '70'), .68], [paperTint(this.getUIContext(), '00'), 1]
-        ] }).hitTestBehavior(HitTestMode.None)
+      HomeShade({ journal: this.journal }).position({ top: 0 }).opacity(this.journal.detailBarVisible ? 0 : 1)
+        .hitTestBehavior(HitTestMode.None)
       if (this.journal.library.items.length > 0) {
         if (this.showTimeline && this.feed.rows.length > 12 && this.feed.marks.length > 0) {
           this.timeline()
@@ -299,6 +297,7 @@ export struct Home {
     .onAreaChange((oldArea: Area, area: Area): void => {
       this.span = Number(area.width)
       this.fontScale = (this.getUIContext().getHostContext() as common.UIAbilityContext).config.fontSizeScale ?? 1
+      this.updateTitle()
     })
   }
 

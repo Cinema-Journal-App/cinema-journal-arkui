@@ -8,6 +8,7 @@ import { ArchivedTicket } from './TicketImage'
 import { TicketStub } from './Ticket'
 import { confirmDelete, floatingTitle, iconColor, ink, muted, paper, paperTint, themeColor, PageFocus } from './Design'
 import { DetailActions } from './DetailActions'
+import { HomeShade } from './Masthead'
 import {
   alignToPoster, clamp, detailEntryMillis, detailExitMillis, detailPullThreshold, detailReturnDuration, detailShadow,
   DetailFrame, dragDetail, easeInOutCurve, edgeThreshold, edgeWidth, identityFrame, landingCurve, lerp,
@@ -344,7 +345,7 @@ export struct Detail {
 
   private alive: boolean = false
   private session: number = 0
-  private popScheduled: boolean = false
+  @Local private popScheduled: boolean = false
 
   private frameCb = (): void => { this.onFrame() }
 
@@ -391,7 +392,7 @@ export struct Detail {
   private pageDragStartPos: number = 0
   private lastStageW: number = 0
   private lastStageH: number = 0
-  private pendingExitTimer: number = -1
+  private pendingLanding?: () => void
 
   aboutToAppear(): void {
     this.alive = true
@@ -413,7 +414,6 @@ export struct Detail {
 
   aboutToDisappear(): void {
     this.alive = false
-    clearTimeout(this.pendingExitTimer)
     this.stopClock()
     if (this.session === this.journal.detailSession || !this.journal.pages.length) {
       this.releaseHidden()
@@ -540,7 +540,6 @@ export struct Detail {
       this.motion.posterLocal = this.expectedPosterLocal(w, this.wide)
       if (!sizeChanged) { this.updatePosterLocal() }
       this.motion.ready = true
-      this.journal.detailBarVisible = this.journal.originPage === 'home'
       this.startInitialEntry()
       return
     }
@@ -577,6 +576,7 @@ export struct Detail {
   }
 
   private startInitialEntry(): void {
+    this.journal.detailBarVisible = this.journal.originPage === 'home'
     const film = this.currentFilm()
     if (!film || this.journal.motionReduced) {
       this.finishEntry()
@@ -602,7 +602,7 @@ export struct Detail {
   onSessionChange(): void {
     if (!this.alive || this.journal.detailSession === this.session) { return }
     this.session = this.journal.detailSession
-    clearTimeout(this.pendingExitTimer)
+    this.pendingLanding = undefined
     this.popScheduled = false
     this.stopGestures()
     this.focusSelection()
@@ -679,16 +679,22 @@ export struct Detail {
   }
 
   private stopClock(): void {
+    this.pendingLanding = undefined
     this.journal.frames.stop(this.frameCb)
   }
 
   private stopClockIfIdle(): void {
     const busyAnim = this.motion.mode === 'enter' || this.motion.mode === 'pullCancel' || this.motion.exiting || this.pageAnimActive
-    if (!busyAnim) { this.stopClock() }
+    if (!busyAnim && !this.pendingLanding) { this.stopClock() }
   }
 
   private onFrame(): void {
     if (!this.alive || this.session !== this.journal.detailSession) { return }
+    if (this.popScheduled) { this.popDetail(); return }
+    if (this.pendingLanding) {
+      this.pendingLanding()
+      return
+    }
     const now = this.journal.frames.timeMs
 
     // 海报到位后分帧预排相邻页，提前横滑时由手势直接挂载。
@@ -739,7 +745,7 @@ export struct Detail {
       if (this.exitFromTear > 0) {
         this.journal.tearProgress = this.exitFromTear * (1 - this.motion.frame.landing)
       }
-      if (t >= 1) { this.completeExit() }
+      if (t >= 1) { this.completeExit(); return }
     }
     this.stopClockIfIdle()
   }
@@ -747,8 +753,18 @@ export struct Detail {
   private completeExit(): void {
     if (this.popScheduled || !this.alive || this.session !== this.journal.detailSession) { return }
     this.popScheduled = true
-    this.stopClock()
     this.releaseHidden()
+    if (this.journal.detailBarVisible) {
+      // 先让同一帧里的原卡、渐变和顶栏一起接手。下一显示帧只移除透明的详情页。
+      this.journal.detailBarVisible = false
+      this.startClock()
+      return
+    }
+    this.popDetail()
+  }
+
+  private popDetail(): void {
+    this.stopClock()
     const names = this.journal.routes.getAllPathName()
     if (names[names.length - 1] === 'detail') {
       this.journal.routes.pop(false)
@@ -770,7 +786,6 @@ export struct Detail {
 
   // 下拉已露出底页，只能使用眼前的落点。点按返回可在纸面遮挡期间预先露出相邻卡。
   private prepareExitLanding(fromPull: boolean): void {
-    clearTimeout(this.pendingExitTimer)
     const film = this.currentFilm()
     if (!film) {
       this.beginExit()
@@ -785,25 +800,19 @@ export struct Detail {
       return
     }
 
-    // 虚拟行可能晚于滚动请求挂载。只在纸面仍铺满时等待相邻行。
-    const session = this.session
-    const measure = (attempt: number): void => {
-      this.pendingExitTimer = setTimeout((): void => {
-        if (!this.alive || this.popScheduled || this.session !== session || this.motion.exiting) { return }
-        const selected = this.journal.selected
-        const landing = this.measureSource(selected)
-        if (landing || selected !== id || attempt >= 6) {
-          this.finishExitLanding(landing)
-        } else {
-          measure(attempt + 1)
-        }
-      }, attempt === 0 ? 48 : 32)
+    // 底页滚到目标行后，在首次能读到卡片位置的显示帧开始收回。
+    const deadline = this.journal.frames.timeMs + 240
+    this.pendingLanding = (): void => {
+      const selected = this.journal.selected
+      const landing = this.measureSource(selected)
+      if (landing || selected !== id || this.journal.frames.timeMs >= deadline) {
+        this.finishExitLanding(landing)
+      }
     }
-    measure(0)
+    this.startClock()
   }
 
   private finishExitLanding(target: SourceTarget | undefined): void {
-    clearTimeout(this.pendingExitTimer)
     if (!this.alive || this.popScheduled) { return }
     const film = this.currentFilm()
     if (!target || !film) {
@@ -827,7 +836,7 @@ export struct Detail {
   }
 
   private beginExit(target?: SourceTarget): void {
-    clearTimeout(this.pendingExitTimer)
+    this.pendingLanding = undefined
     this.motion.target = target
     this.motion.mode = 'exit'
     this.exitStartMs = this.journal.frames.timeMs
@@ -898,7 +907,6 @@ export struct Detail {
           if (released || Math.max(Math.abs(dx), Math.abs(dy)) > pullSlop) { this.pullTracking = false }
           return
         }
-        clearTimeout(this.pendingExitTimer)
         this.pullActive = true
         this.gestureLock = 'pull'
         this.pageAnimActive = false
@@ -950,7 +958,7 @@ export struct Detail {
   private onPagePanStart(offsetX: number): void {
     if (this.pullTracking && this.pullStartX <= edgeWidth && offsetX > 0) { return }
     if (!this.alive || this.journal.pages.length <= 1 || this.motion.exiting || this.pullActive) { return }
-    clearTimeout(this.pendingExitTimer)
+    this.pendingLanding = undefined
     this.adjacentPages = 2
     this.gestureLock = 'swipe'
     this.pullTracking = false
@@ -1131,6 +1139,11 @@ export struct Detail {
         .width(this.motion.stageW).height(this.motion.stageH)
         .translate({ x: this.motion.frame.tx, y: this.motion.frame.ty })
         .opacity(this.motion.ready ? 1 : 0)
+        if (this.journal.detailBarVisible) {
+          HomeShade({ journal: this.journal }).padding(this.journal.insets.sides)
+            .opacity(1 - segment(this.motion.progress * (1 - this.motion.pull), 0.7, 1))
+            .hitTestBehavior(HitTestMode.None)
+        }
       }
       .width('100%').height('100%').id('detailStage')
       .hitTestBehavior(this.motion.exiting ? HitTestMode.None : HitTestMode.Default)
@@ -1139,11 +1152,11 @@ export struct Detail {
     .title({ builder: this.topActions, height: this.journal.insets.top + 60 }, floatingTitle)
     .hideBackButton(true).mode(NavDestinationMode.DIALOG).backgroundColor(Color.Transparent)
     .attributeModifier(new PageFocus(this.journal.openForms > 0))
-    .hitTestBehavior(this.motion.exiting ? HitTestMode.None : HitTestMode.Default)
+    .opacity(this.popScheduled ? 0 : 1)
+    .hitTestBehavior(this.motion.exiting || this.popScheduled ? HitTestMode.None : HitTestMode.Default)
     .onTouch((e: TouchEvent): void => this.trackPullTouch(e))
     .onBackPressed((): boolean => { this.requestDismiss(); return true })
     .onWillDisappear((): void => {
-      clearTimeout(this.pendingExitTimer)
       this.stopClock()
       if (this.session === this.journal.detailSession) {
         this.journal.detailBarVisible = false

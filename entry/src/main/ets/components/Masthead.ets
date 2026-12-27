@@ -1,17 +1,12 @@
-import { uiMaterial } from '@kit.ArkUI'
+import { SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI'
 import { deviceInfo } from '@kit.BasicServicesKit'
 import { Journal, themeNames } from '../model/Journal'
 import { MonthMark, TileLayout } from '../model/HomeFeed'
 import { YearBlock } from '../model/Library'
-import { Chevron, iconColor, themeColor, accent, ink, line, mono, muted, onAccent, serif, surface, TitleMaterial } from './Design'
-import { ReviewSwitch } from './StatsCharts'
-
-interface PopupVisibleChange {
-  isVisible: boolean
-}
+import { iconColor, themeColor, accent, ink, line, mono, muted, onAccent, paperTint, serif, TitleMaterial } from './Design'
 
 @ComponentV2
-struct Wordmark {
+export struct Wordmark {
   @Param small: boolean = false
 
   build() {
@@ -22,6 +17,20 @@ struct Wordmark {
       Text('CINEMA\nJOURNAL').fontWeight(FontWeight.Bold).fontSize(this.small ? 8 : 10)
         .fontColor(accent).lineHeight(this.small ? 11 : 14).letterSpacing(this.small ? 1.4 : 3)
     }
+  }
+}
+
+@ComponentV2
+export struct HomeShade {
+  @Require @Param journal: Journal
+
+  build() {
+    Row().height(this.journal.insets.top + 68).width('100%')
+      .linearGradient({ angle: 180, colors: [
+        [paperTint(this.getUIContext(), 'FF'), 0], [paperTint(this.getUIContext(), 'F2'), .4],
+        [paperTint(this.getUIContext(), this.journal.tickets ? 'ED' : 'CA'), .70],
+        [paperTint(this.getUIContext(), '00'), 1]
+      ] }).hitTestBehavior(HitTestMode.None)
   }
 }
 
@@ -36,13 +45,13 @@ export struct HomeGlyph {
     Stack() {
       if (this.slot === 'stats' || this.slot === 'search') {
         SymbolGlyph(this.slot === 'stats' ? $r('sys.symbol.histogram') : $r('sys.symbol.magnifyingglass'))
-          .fontSize(22).fontColor([$r('sys.color.icon_primary')])
+          .fontSize(22).fontColor([ink])
       } else if (this.slot === 'more') {
-        Text('⋯').fontSize(24).fontWeight(FontWeight.Bold).maxFontScale(1).maxLines(1).fontColor($r('sys.color.icon_primary'))
+        Text('⋯').fontSize(24).fontWeight(FontWeight.Bold).maxFontScale(1).maxLines(1).fontColor(ink)
       } else if (this.journal.syncing) {
         LoadingProgress().width(21).height(21).color(accent)
       } else {
-        SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(20).fontColor([$r('sys.color.icon_primary')])
+        SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(20).fontColor([ink])
           .accessibilityLevel('no')
         if (this.journal.syncError) {
           Text('!').fontSize(11).fontWeight(FontWeight.Bold).fontColor(Color.White).textAlign(TextAlign.Center)
@@ -59,47 +68,10 @@ export struct HomeGlyph {
 export struct Toolbar {
   @Require @Param journal: Journal
   @Require @Param grid: TileLayout
-  @Param showTitle: boolean = false
-  @Param showWordmark: boolean = true
   @Event jump: (year: number) => void = () => {}
-  @Local private moreOpen: boolean = false
-  private lastMenuCloseMs: number = 0
-  @Local private menuPage: string = 'main'
 
   aboutToDisappear(): void {
     this.journal.setOverlay('moreMenu', false)
-  }
-
-  private menuMax(): number {
-    const h = this.journal.navHeightVp > 0 ? this.journal.navHeightVp : 760
-    return Math.max(200, Math.min(608, h - this.journal.insets.top - this.journal.insets.bottom - 80))
-  }
-
-  private closeAnd(act: () => void): void {
-    this.moreOpen = false
-    act()
-  }
-
-  @Builder
-  menuDivider() {
-    Divider().color(line).strokeWidth(0.7).margin({ left: 16, right: 16, top: 4, bottom: 4 })
-  }
-
-  @Builder
-  menuRow(glyph: Resource, label: string, tag: string, checked: boolean, arrow: boolean, act: () => void, detail: string = '') {
-    Row({ space: 12 }) {
-      SymbolGlyph(glyph).fontSize(20).fontColor([ink]).accessibilityLevel('no')
-      Text(label).fontSize(15).fontColor(ink).fontWeight(FontWeight.Medium).layoutWeight(1).maxLines(1)
-      if (detail) {
-        Text(detail).fontSize(13).fontColor(muted).maxLines(1)
-      }
-      if (checked) {
-        SymbolGlyph($r('sys.symbol.checkmark')).fontSize(18).fontColor([accent]).id('check-' + tag).accessibilityLevel('no')
-      } else if (arrow) {
-        Chevron({ tint: muted }).accessibilityLevel('no')
-      }
-    }.width('100%').height(46).padding({ left: 16, right: 16 })
-    .id(tag).accessibilitySelected(checked).onClick((): void => act())
   }
 
   @Computed
@@ -115,135 +87,97 @@ export struct Toolbar {
 
   @Builder
   columnsPanel() {
-    this.menuRow($r('sys.symbol.chevron_backward'), this.grid.wide ? '宽屏海报列数' : '窄屏海报列数',
-      'columnMenuBack', false, false, (): void => { this.menuPage = 'main' })
-    this.menuDivider()
-    Repeat<number>(this.columnOptions).each((choice: RepeatItem<number>) => {
-      Row({ space: 8 }) {
-        Text(this.columnLabel(choice.item)).fontSize(15).fontColor(ink).maxLines(2).layoutWeight(1)
-        if (this.grid.preferred === choice.item) {
-          SymbolGlyph($r('sys.symbol.checkmark')).fontSize(18).fontColor([accent]).accessibilityLevel('no')
-        }
-      }.padding({ left: 48, right: 16, top: 7, bottom: 7 }).width('100%').constraintSize({ minHeight: 46 })
-      .id('posterColumns-' + choice.item).accessibilitySelected(this.grid.preferred === choice.item)
-      .onClick((): void => {
-        this.moreOpen = false
-        if (choice.item !== this.grid.preferred) { this.journal.changePosterColumns(this.grid.wide, choice.item) }
-      })
-    }).key((n: number): string => n.toString())
-    Text('窄屏和宽屏分别设置').fontSize(12).fontColor(muted).width('100%')
-      .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+    Menu() {
+      ForEach(this.columnOptions, (n: number) => {
+        MenuItem({ content: this.columnLabel(n) }).id('posterColumns-' + n)
+          .selected(this.grid.preferred === n).selectIcon(true)
+          .onChange((): void => {
+            if (n !== this.grid.preferred) { this.journal.changePosterColumns(this.grid.wide, n) }
+          })
+      }, (n: number): string => n.toString())
+    }
   }
 
   @Builder
   yearsPanel() {
-    Row({ space: 8 }) {
-      SymbolGlyph($r('sys.symbol.chevron_backward')).fontSize(20).fontColor([ink]).accessibilityLevel('no')
-      Text('返回').fontSize(15).fontColor(ink).fontWeight(FontWeight.Medium)
-    }.height(46).padding({ left: 16, right: 16 }).id('yearMenuBack')
-    .onClick((): void => { this.menuPage = 'main' })
-    this.menuDivider()
-    this.menuRow($r('sys.symbol.arrow_up'), '回到顶部', 'menuTop', false, false, (): void => {
-      this.closeAnd((): void => this.jump(0))
-    })
-    ForEach(this.journal.library.sections, (y: YearBlock) => {
-      this.menuRow($r('sys.symbol.calendar'), y.year + ' 年   ·   ' + y.count + ' 部', 'menuYear-' + y.year, false, false, (): void => {
-        this.closeAnd((): void => this.jump(y.year))
-      })
-    }, (y: YearBlock): string => String(y.year))
+    Menu() {
+      MenuItem({ content: '回到顶部', symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.arrow_up')) })
+        .id('menuTop').onChange((): void => this.jump(0))
+      ForEach(this.journal.library.sections, (y: YearBlock) => {
+        MenuItem({ content: y.year + ' 年', labelInfo: y.count + ' 部' })
+          .id('menuYear-' + y.year).onChange((): void => this.jump(y.year))
+      }, (y: YearBlock): string => String(y.year))
+    }
   }
 
   @Builder
-  mainMenu() {
-    this.menuRow($r('sys.symbol.square_grid_2x2'), '海报墙', 'layout-wall', !this.journal.tickets, false, (): void => {
-      const change = this.journal.tickets
-      this.closeAnd((): void => { if (change) { this.journal.toggleLayout() } })
-    })
-    this.menuRow($r('sys.symbol.rectangle_grid_1x2'), '票根卡片', 'layout-tickets', this.journal.tickets, false, (): void => {
-      const change = !this.journal.tickets
-      this.closeAnd((): void => { if (change) { this.journal.toggleLayout() } })
-    })
-    if (!this.journal.tickets && this.journal.library.items.length > 0) {
-      this.menuRow($r('sys.symbol.rectangle_split_3x1'), '海报列数', 'posterColumns', false, true, (): void => {
-        this.menuPage = 'columns'
-      }, this.grid.preferred ? this.grid.columns + ' 列' : '自动')
+  themePanel() {
+    Menu() {
+      ForEach(themeNames, (name: string, index: number) => {
+        MenuItem({ content: name }).id('menuTheme-' + index)
+          .selected(this.journal.appearance === name).selectIcon(true)
+          .onChange((): void => {
+            if (name !== this.journal.appearance) { this.journal.changeTheme(name) }
+          })
+      }, (name: string): string => name)
     }
-    this.menuDivider()
-    this.menuRow($r('sys.symbol.calendar'), '跳转年份', 'jumpYear', false, true, (): void => {
-      this.menuPage = 'years'
-    })
-    if (this.journal.library.items.length > 0) {
-      this.menuDivider()
-      this.menuRow($r('sys.symbol.play_square'), '全部放映', 'playAll', false, false, (): void => {
-        this.closeAnd((): void => this.journal.play())
-      })
-      this.menuRow($r('sys.symbol.shuffle'), '随机放映', 'playRandom', false, false, (): void => {
-        this.closeAnd((): void => this.journal.play(0, '', true))
-      })
-      this.menuRow($r('sys.symbol.histogram'), '观影统计', 'statsEntry', false, false, (): void => {
-        this.closeAnd((): void => this.journal.panel('stats'))
-      })
-    }
-    this.menuDivider()
-    Text('主题').fontSize(12).fontColor(muted).fontWeight(FontWeight.Medium).width('100%')
-      .padding({ left: 18, right: 18, top: 4, bottom: 6 })
-    Row() {
-      ReviewSwitch({ labels: themeNames, choice: themeNames.indexOf(this.journal.appearance), tag: 'menuTheme', reduced: this.journal.motionReduced,
-        select: (idx: number): void => {
-          this.closeAnd((): void => this.journal.changeTheme(themeNames[idx]))
-        } })
-    }.width('100%').justifyContent(FlexAlign.Center).padding({ bottom: 4 })
-    this.menuDivider()
-    this.menuRow($r('sys.symbol.gearshape'), '设置', 'menuSettings', false, false, (): void => {
-      this.closeAnd((): void => this.journal.panel('settings'))
-    })
-    this.menuRow($r('sys.symbol.plus'), '新增记录', 'menuAdd', false, false, (): void => {
-      this.closeAnd((): void => this.journal.edit())
-    })
   }
 
   @Builder
   moreMenu() {
-    Scroll() {
-      Column() {
-        if (this.menuPage === 'years') {
-          this.yearsPanel()
-        } else if (this.menuPage === 'columns') {
-          this.columnsPanel()
-        } else {
-          this.mainMenu()
+    Menu() {
+      MenuItemGroup() {
+        MenuItem({ content: '海报墙', symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.square_grid_2x2')),
+          symbolEndIcon: this.journal.tickets ? undefined : new SymbolGlyphModifier($r('sys.symbol.checkmark')) })
+          .id('layout-wall').selected(!this.journal.tickets)
+          .onChange((): void => { if (this.journal.tickets) { this.journal.toggleLayout() } })
+        MenuItem({ content: '票根卡片', symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.rectangle_grid_1x2')),
+          symbolEndIcon: this.journal.tickets ? new SymbolGlyphModifier($r('sys.symbol.checkmark')) : undefined })
+          .id('layout-tickets').selected(this.journal.tickets)
+          .onChange((): void => { if (!this.journal.tickets) { this.journal.toggleLayout() } })
+        if (!this.journal.tickets && this.journal.library.items.length > 0) {
+          MenuItem({ content: this.grid.wide ? '宽屏海报列数' : '窄屏海报列数',
+            symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.rectangle_split_3x1')),
+            labelInfo: this.grid.preferred ? this.grid.columns + ' 列' : '自动', builder: this.columnsPanel })
+            .id('posterColumns')
         }
-      }.width('100%').padding({ top: 8, bottom: 8 })
-    }.width('100%').constraintSize({ maxHeight: this.menuMax() })
-    .align(Alignment.Top).scrollBar(BarState.Off)
+        MenuItem({ content: '跳转年份', symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.calendar')),
+          builder: this.yearsPanel }).id('jumpYear')
+      }
+      if (this.journal.library.items.length > 0) {
+        MenuItemGroup() {
+          MenuItem({ content: '全部放映', symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.play_square')) })
+            .id('playAll').onChange((): void => this.journal.play())
+          MenuItem({ content: '随机放映', symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.shuffle')) })
+            .id('playRandom').onChange((): void => this.journal.play(0, '', true))
+          MenuItem({ content: '观影统计', symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.histogram')) })
+            .id('statsEntry').onChange((): void => this.journal.panel('stats'))
+        }
+      }
+      MenuItemGroup() {
+        MenuItem({ content: '主题', symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.circle_lefthalf_inset_filled')),
+          labelInfo: this.journal.appearance, builder: this.themePanel }).id('menuTheme')
+        MenuItem({ content: '设置', symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.gearshape')) })
+          .id('menuSettings').onChange((): void => this.journal.panel('settings'))
+        MenuItem({ content: '新增记录', symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.plus')) })
+          .id('menuAdd').onChange((): void => this.journal.edit())
+      }
+    }.width(252).subMenuExpandingMode(SubMenuExpandingMode.STACK_EXPAND)
   }
 
-  private menuOptions(): CustomPopupOptions {
-    const options: CustomPopupOptions = {
-      builder: (): void => this.moreMenu(),
+  private menuOptions(): MenuOptions {
+    const options: MenuOptions = {
       placement: Placement.BottomRight,
-      enableArrow: false,
-      autoCancel: true,
-      targetSpace: 8,
-      width: 276,
-      radius: 26,
-      onStateChange: (e: PopupVisibleChange): void => {
-        this.moreOpen = e.isVisible
-        if (e.isVisible) { this.menuPage = 'main' } else { this.lastMenuCloseMs = Date.now() }
-        this.journal.setOverlay('moreMenu', e.isVisible)
-      }
+      onWillAppear: (): void => this.journal.setOverlay('moreMenu', true),
+      onDidDisappear: (): void => this.journal.setOverlay('moreMenu', false)
     }
     if (deviceInfo.apiAvailable('26.0.0')) {
       if (uiMaterial.isImmersiveMaterialSupported()) {
         options.systemMaterial = new uiMaterial.ImmersiveMaterial({
           style: uiMaterial.ImmersiveStyle.THICK, lightEffect: this.journal.motionReduced ? null : {}
         })
-        return options
       }
     }
-    options.popupColor = surface
-    options.backgroundBlurStyle = BlurStyle.NONE
-    options.shadow = { radius: 20, offsetY: 6, color: '#26000000' }
     return options
   }
 
@@ -276,7 +210,7 @@ export struct Toolbar {
         .id('stats').accessibilityText('观影统计').onClick((): void => this.journal.panel('stats'))
       }
       Blank()
-      if (this.showTitle && this.showWordmark) { Wordmark({ small: true }) }
+      if (this.journal.homeTitleVisible) { Wordmark({ small: true }) }
       Blank()
       Row() {
         if (this.journal.library.items.length > 0) {
@@ -286,16 +220,10 @@ export struct Toolbar {
             .onClick((): void => this.journal.panel('search'))
         }
         this.syncAction()
-        Stack() {
+        Button({ type: ButtonType.Circle }) {
           HomeGlyph({ journal: this.journal, slot: 'more' })
-        }.width(44).height(44)
-          .id('more').accessibilityText('更多')
-          .onClick((): void => {
-            // 点击菜单外锚点会先触发 autoCancel 关闭，再派发锚点 onClick：短时间内的本次关闭不重新打开。
-            if (!this.moreOpen && Date.now() - this.lastMenuCloseMs < 220) { return }
-            this.moreOpen = !this.moreOpen
-          })
-          .bindPopup(this.moreOpen, this.menuOptions())
+        }.width(44).height(44).backgroundColor(Color.Transparent)
+          .id('more').accessibilityText('更多').bindMenu(this.moreMenu, this.menuOptions())
       }.borderRadius(22).attributeModifier(new TitleMaterial(this.journal.motionReduced))
     }.padding({ left: 14, right: 14 }).height(60).width('100%')
   }
