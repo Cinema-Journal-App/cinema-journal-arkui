@@ -1,27 +1,39 @@
 import { PathShape, UIContext, LengthMetrics } from '@kit.ArkUI'
 import { Film } from '../model/Library'
-import { accent, ink, line, mono, muted, serif, SmallLabel, surface, themeColor } from './Design'
+import { accent, ink, mono, muted, serif, SmallLabel, surface } from './Design'
 import { CompactTags, Poster, PrintBadge } from './Poster'
 import { ticketCorner } from './TicketMotion'
 
-function paperCut(ui: UIContext, width: number, height: number, side: 'body' | 'stub' | 'vertical'): PathShape {
+function paperCut(ui: UIContext, width: number, height: number,
+  side: 'card' | 'body' | 'stub' | 'vertical', tabWidth: number = 0): PathShape {
   const w = ui.vp2px(width)
   const h = ui.vp2px(height)
   const r = ui.vp2px(side === 'vertical' ? 20 : ticketCorner)
   const d = ui.vp2px(side === 'vertical' ? 11 : 9)
-  const y = h - ui.vp2px(100)
+  const arc = `a${d} ${d} 0 0 0`
   const top = `H${w - r} Q${w} 0 ${w} ${r} `
   const bottom = `V${h - r} Q${w} ${h} ${w - r} ${h} `
   const left = `H${r} Q0 ${h} 0 ${h - r} `
   const start = `V${r} Q0 0 ${r} 0 Z`
+  if (side === 'card') {
+    const x = w - ui.vp2px(tabWidth)
+    return new PathShape().commands(`M${r} 0 H${x - d} ${arc} ${2 * d} 0 ` + top + bottom +
+      `H${x + d} ${arc} ${-2 * d} 0 ` + left + start)
+  }
   if (side === 'body') {
-    return new PathShape().commands(`M${r} 0 H${w - d} Q${w - d} ${d} ${w} ${d} V${h - d} Q${w - d} ${h - d} ${w - d} ${h} ` + left + start)
+    return new PathShape().commands(`M${r} 0 H${w - d} ${arc} ${d} ${d} V${h - d} ${arc} ${-d} ${d} ` + left + start)
   }
   if (side === 'stub') {
-    return new PathShape().commands(`M${d} 0 ` + top + bottom + `H${d} Q${d} ${h - d} 0 ${h - d} V${d} Q${d} ${d} ${d} 0 Z`)
+    return new PathShape().commands(`M${d} 0 ` + top + bottom + `H${d} ${arc} ${-d} ${-d} V${d} ${arc} ${d} ${-d} Z`)
   }
-  return new PathShape().commands(`M${r} 0 ` + top + `V${y - d} a${d} ${d} 0 0 0 0 ${2 * d} ` +
-    bottom + left + `V${y + d} a${d} ${d} 0 0 0 0 ${-2 * d} ` + start)
+  const y = h - ui.vp2px(100)
+  return new PathShape().commands(`M${r} 0 ` + top + `V${y - d} ${arc} 0 ${2 * d} ` +
+    bottom + left + `V${y + d} ${arc} 0 ${-2 * d} ` + start)
+}
+
+function ticketShadow(tear: number = 0): ShadowOptions {
+  const alpha = Math.round(0x24 * (1 - tear)).toString(16).padStart(2, '0')
+  return { radius: 9, offsetY: 4, color: '#' + alpha + '000000' }
 }
 
 @ComponentV2
@@ -29,31 +41,35 @@ export struct Barcode {
   @Param bright: boolean = false
   @Require @Param digits: string
   @Param upright: boolean = false
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true))
+  @Local private codeSize: SizeOptions = { width: 0, height: 0 }
 
-  @Monitor('digits')
-  renderCode(): void {
-    const c = this.ctx
-    const length = this.upright ? c.height : c.width
-    const unit = this.upright ? 0.5 : 0.6
+  private bars(): string {
+    const ui = this.getUIContext()
+    const width = ui.vp2px(Number(this.codeSize.width))
+    const height = ui.vp2px(Number(this.codeSize.height))
+    const upright = this.upright
+    const length = upright ? height : width
+    const unit = ui.vp2px(upright ? 0.5 : 0.6)
     let state = (Number(this.digits) * 2654435761) % 4294967296
-    c.clearRect(0, 0, c.width, c.height)
-    c.fillStyle = this.bright ? '#F4F1EA' : '#' + (themeColor(this.getUIContext(), ink) & 0xFFFFFF).toString(16).padStart(6, '0')
+    let path = ''
     let x = 0
     while (x < length) {
       state = (state * 1103515245 + 12345) % 4294967296
       const w = (2 + Math.floor(state / 4294967295 * 5)) * unit
       state = (state * 1103515245 + 12345) % 4294967296
       if (state / 4294967295 > 0.45) {
-        if (this.upright) { c.fillRect(0, c.height - x - w, c.width, w) }
-        else { c.fillRect(x, 0, w, c.height) }
+        const end = Math.min(x + w, length)
+        path += upright ? `M0 ${height - end} H${width} V${height - x} H0 Z` : `M${x} 0 H${end} V${height} H${x} Z`
       }
       x += w + unit * 2
     }
+    return path
   }
 
   build() {
-    Canvas(this.ctx).width('100%').height('100%').opacity(0.85).onReady((): void => this.renderCode())
+    Path().width('100%').height('100%').commands(this.bars())
+      .fill(this.bright ? '#F4F1EA' : ink).strokeWidth(0).opacity(0.85)
+      .onSizeChange((_old: SizeOptions, size: SizeOptions): void => { this.codeSize = size })
   }
 }
 
@@ -88,6 +104,10 @@ export struct TicketCard {
   @Require @Param marker: string
   @Require @Param lifted: boolean
   @Param tear: number = 0
+
+  // 静止时整张票沿缺口投影，撕开后两片纸各自裁切和投影。
+  @Computed
+  get tearing(): boolean { return this.tear > 0 }
 
   build() {
     Row() {
@@ -126,7 +146,8 @@ export struct TicketCard {
         }.layoutWeight(1).height('100%').alignItems(HorizontalAlign.Start)
         .padding({ left: 12, right: 12, top: 14, bottom: 14 })
       }.width(this.tileWidth - this.tabWidth).height('100%').backgroundColor(surface)
-      .clipShape(paperCut(this.getUIContext(), this.tileWidth - this.tabWidth, this.tall, 'body'))
+      .clipShape(this.tearing ? paperCut(this.getUIContext(), this.tileWidth - this.tabWidth, this.tall, 'body') : undefined)
+      .shadow(this.tearing ? ticketShadow(this.tear) : undefined)
       Stack({ alignContent: Alignment.Start }) {
         Perforation({ upright: true }).width(1).height('100%')
         Column() {
@@ -137,12 +158,14 @@ export struct TicketCard {
           Barcode({ digits: this.film.ticketNumber, upright: true }).width(18).height(this.tall - 100)
         }.width(this.tabWidth).height('100%').padding({ top: 16, bottom: 16 })
       }.width(this.tabWidth).height('100%').backgroundColor(surface)
-      .clipShape(paperCut(this.getUIContext(), this.tabWidth, this.tall, 'stub'))
+      .clipShape(this.tearing ? paperCut(this.getUIContext(), this.tabWidth, this.tall, 'stub') : undefined)
+      .shadow(this.tearing ? ticketShadow() : undefined)
       .rotate({ angle: this.tear * 21, centerX: 0, centerY: '100%' })
       .translate({ x: this.tear * 60, y: this.tear * 32 })
       .opacity(1 - this.tear)
-    }.width(this.tileWidth).height(this.tall).borderRadius(ticketCorner)
-    .shadow({ radius: 9, offsetY: 4, color: '#' + Math.round(0x24 * (1 - this.tear)).toString(16).padStart(2, '0') + '000000' })
+    }.width(this.tileWidth).height(this.tall)
+    .clipShape(this.tearing ? undefined : paperCut(this.getUIContext(), this.tileWidth, this.tall, 'card', this.tabWidth))
+    .shadow(this.tearing ? undefined : ticketShadow())
   }
 }
 
