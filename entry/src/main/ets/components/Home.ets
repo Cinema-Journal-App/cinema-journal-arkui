@@ -20,8 +20,8 @@ export struct Home {
   @Local dragLabel: string = ''
   @Local thumb: number = 0
   @Local currentYear: number = 0
-  @Local rail: number = 0
   @Local private addPress: boolean = false
+  private dragStartThumb: number = 0
   private scroller: Scroller = new Scroller()
   private first: number = 0
   private last: number = 0
@@ -30,6 +30,11 @@ export struct Home {
 
   @Computed
   get headerHeight(): number { return this.journal.insets.top + 60 }
+
+  @Computed
+  get thumbTravel(): number {
+    return Math.max(1, this.journal.navHeightVp - this.headerHeight - this.journal.insets.bottom - 112 - 36)
+  }
 
   @Computed
   get feed(): HomeFeed {
@@ -116,22 +121,15 @@ export struct Home {
   }
 
   private fadeRail(): void {
+    if (this.dragLabel) { return }
     const row = this.first && !this.feed.rows[this.first - 1]?.ids.length ? this.first + 1 : this.first
     this.anchor.settle(this.feed.rows[row - 1]?.ids[0] ?? '', row)
     clearTimeout(this.hideTimer)
     this.hideTimer = setTimeout((): void => { this.showTimeline = false }, 1800)
   }
 
-  private seek(event: TouchEvent): void {
-    if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-      this.dragLabel = ''
-      this.visibleRows(this.first, this.last)
-      this.fadeRail()
-      return
-    }
-    if (!event.touches.length || this.rail < 1) { return }
-    this.showRail()
-    this.thumb = Math.min(1, Math.max(0, (event.touches[0].y - 18) / (this.rail - 36)))
+  private seek(offsetY: number): void {
+    this.thumb = Math.min(1, Math.max(0, this.dragStartThumb + offsetY / this.thumbTravel))
     const mark: MonthMark = this.feed.nearest(this.thumb)
     const label = mark.year + ' 年 ' + mark.month + ' 月'
     if (label !== this.dragLabel) {
@@ -139,6 +137,12 @@ export struct Home {
       this.currentYear = mark.year
       this.jumpToRow(mark.target)
     }
+  }
+
+  private finishSeek(): void {
+    this.dragLabel = ''
+    this.visibleRows(this.first, this.last)
+    this.fadeRail()
   }
 
   private actions(film: Film): void {
@@ -173,25 +177,28 @@ export struct Home {
 
   @Builder
   timeline() {
-    Stack({ alignContent: Alignment.TopEnd }) {
+    Row({ space: 15 }) {
       if (this.dragLabel) {
         Text(this.dragLabel).fontSize(14).fontWeight(FontWeight.Medium).fontColor(ink).maxLines(1)
           .attributeModifier(new FloatingMaterial()).padding({ left: 14, right: 14 })
           .borderRadius(18).height(36)
-          .margin({ right: 56 }).offset({ y: Math.max(0, (this.rail - 36) * this.thumb) })
           .hitTestBehavior(HitTestMode.None)
       }
-      Stack({ alignContent: Alignment.TopEnd }) {
-        Text(this.dragLabel ? '≡' : this.currentYear.toString()).textAlign(TextAlign.Center)
-          .fontSize(this.dragLabel ? 18 : 12).fontWeight(FontWeight.Bold).maxLines(1)
-          .fontColor(ink).height(36).width(this.dragLabel ? 36 : 54)
-          .borderRadius(18).attributeModifier(new FloatingMaterial()).margin({ right: 5 })
-          .offset({ y: Math.max(0, (this.rail - 36) * this.thumb) })
-      }.width(60).height('100%').onTouch((e: TouchEvent): void => { this.seek(e) })
-    }.width(196).height('calc(100% - ' + (this.headerHeight + this.journal.insets.bottom + 112) + 'vp)')
+      Text(this.dragLabel ? '≡' : this.currentYear.toString()).textAlign(TextAlign.Center)
+        .fontSize(this.dragLabel ? 18 : 12).fontWeight(FontWeight.Bold).maxLines(1)
+        .fontColor(ink).height(36).width(this.dragLabel ? 36 : 54)
+        .borderRadius(18).attributeModifier(new FloatingMaterial()).id('timeline')
+        .gesture(PanGesture({ direction: PanDirection.Vertical, distance: 5 })
+          .onActionStart((e: GestureEvent): void => {
+            this.showRail()
+            this.dragStartThumb = this.thumb
+            this.seek(e.offsetY)
+          })
+          .onActionUpdate((e: GestureEvent): void => this.seek(e.offsetY))
+          .onActionEnd((): void => this.finishSeek())
+          .onActionCancel((): void => this.finishSeek()))
+    }.position({ right: 5, top: this.headerHeight + 12 + this.thumbTravel * this.thumb })
     .transition(TransitionEffect.OPACITY.animation({ duration: this.journal.motionReduced ? 0 : 160, curve: Curve.EaseOut }))
-    .position({ right: 0, top: this.headerHeight + 12 }).hitTestBehavior(HitTestMode.Transparent)
-    .onAreaChange((oldArea: Area, area: Area): void => { this.rail = Number(area.height) })
   }
 
   @Builder

@@ -194,6 +194,43 @@ class Journal(DeviceCase):
         self.tap('back')
         self.find('film-p09')
 
+    def test_ticket_edge_tap_with_timeline(self):
+        self.reset()
+        self.openMore()
+        self.tap('layout-tickets')
+        self.find('No.')
+        feed = self.find('feed')
+        _, top, _, bottom = map(int, re.findall(r'-?\d+', feed['bounds']))
+        x, mid = center(feed)
+        height = bottom - top
+        event('swipe', x, bottom - height // 5, x, top + height // 5, height // 2)
+        time.sleep(.5)
+        views = self.dump()
+        thumb = next((v for v in views if v['id'] == 'timeline'), None)
+        self.assertIsNotNone(thumb, '点票根时年份浮标应可见')
+        edge, thumb_y = center(thumb)
+        # 在年份浮标正下方点票根条码，打开和返回都应落在原场次。
+        cards = [v for v in views if v['id'].startswith('film-')]
+        card = min(cards, key=lambda v: (abs(center(v)[0] - edge), abs(center(v)[1] - mid)))
+        y = center(card)[1]
+        self.assertGreater(y, thumb_y + height // 10)
+        event('click', edge, y)
+        self.assertEqual(self.find('pageNumber')['text'], f"{int(card['id'][-2:])} / 36")
+        event('keyEvent', 'Back')
+        self.wait_detail_closed()
+        self.assertAlmostEqual(center(self.find(card['id']))[1], y, delta=2)
+        self.openMore()
+        self.tap('layout-wall')
+
+    def test_drag_timeline_to_oldest_year(self):
+        self.reset()
+        feed = self.find('feed')
+        self.swipe(feed, 'up')
+        x, y = center(self.find('timeline'))
+        bottom = int(re.findall(r'-?\d+', feed['bounds'])[-1])
+        event('swipe', x, y, x, bottom - 100, 1800)
+        self.find('film-p36')
+
     def test_accessible_date_and_price(self):
         data = json.loads(sample)
         data['records'] = [item for item in data['records'] if item['id'] in ('p09', 'p11')]
