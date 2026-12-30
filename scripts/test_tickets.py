@@ -71,6 +71,21 @@ class Tickets(DataCase):
         self.find('complete')
         self.find('original')
 
+    def test_clearing_city_keeps_other_branch_separate(self):
+        data = json.loads(ui.sample)
+        data['records'] = [data['records'][i] for i in (0, 1, 7)]
+        data['records'][1]['cinema'] = data['records'][0]['cinema']
+        self.reset(json.dumps(data, ensure_ascii=False).encode())
+        self.put('fields.json', {'region': ''})
+        self.steps('film-p02', 'edit')
+        self.find('fill-cinema')
+        self.swipe_form(to_cinema=True)
+        self.assertEqual(self.find('region')['text'], '上海')
+        self.steps('fill-region', 'save')
+        self.find('edit')
+        cities = {r['id']: r['region'] for r in self.payload()['records']}
+        self.assertEqual(cities, {'p01': '北京', 'p02': '', 'p08': '北京'})
+
     def test_complete_and_revert(self):
         data = json.loads(ui.sample)
         old = next(r for r in data['records'] if r['id'] == 'p09')

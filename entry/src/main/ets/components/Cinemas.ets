@@ -49,8 +49,12 @@ export struct VenuePage {
   @Computed
   get pending(): Proposal[] {
     const ignored = this.journal.settings.ignoredCinemaMerges ?? []
-    return (this.desk?.proposals ?? []).filter((p: Proposal): boolean =>
-      !ignored.includes(p.id) && !ignored.includes(p.id.slice(p.region.length + 1)))
+    const venues = this.desk?.venues ?? []
+    return (this.desk?.proposals ?? []).filter((p: Proposal): boolean => {
+      if (ignored.includes(p.id)) { return false }
+      if (!ignored.includes(p.id.slice(p.region.length + 1))) { return true }
+      return venues.some((v: Venue): boolean => v.region !== p.region && p.names.includes(v.name))
+    })
   }
 
   @Computed

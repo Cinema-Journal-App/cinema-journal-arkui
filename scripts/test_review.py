@@ -32,6 +32,22 @@ class Review(DataCase):
         for i, n in enumerate(values):
             self.assertEqual(labels[f'metric-{i}'].split()[-1], str(n))
 
+    def test_same_cinema_name_opens_the_ranked_city(self):
+        data = json.loads(ui.sample)
+        data['records'] = [data['records'][i] for i in (0, 1, 7)]
+        data['records'][1]['cinema'] = data['records'][0]['cinema']
+        self.reset(json.dumps(data, ensure_ascii=False).encode())
+        self.steps('stats')
+        self.metrics([3, 2, 2, 2])
+        self.seek('rank-1')
+        self.steps('rank-1')
+        self.find('cinemaRecords')
+        self.find('上海')
+        self.find('1 场')
+        self.swipe(self.find('cinemaRecords'), 'up')
+        self.find('result-p02')
+        self.assertNotIn('result-p01', {v['id'] for v in self.dump()})
+
     def test_overview_trend_format_and_cinema(self):
         self.reset()
         self.steps('stats')

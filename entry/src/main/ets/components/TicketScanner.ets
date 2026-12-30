@@ -89,7 +89,7 @@ export struct TicketScanner {
     const name = this.form.review?.cinemaNote?.name
     if (name) {
       this.form.draft.cinema = name
-      this.form.draft.region = this.journal.byCinema.get(name)?.region ?? this.form.draft.region
+      if (!this.form.draft.region) { this.form.draft.region = this.journal.library.regionByCinema[name] ?? '' }
     }
   }
 

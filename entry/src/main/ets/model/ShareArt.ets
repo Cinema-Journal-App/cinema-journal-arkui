@@ -448,7 +448,9 @@ export class CardArt {
       cinemas.forEach((rank: CinemaRank, i: number): void => {
         const y = ranks + 47 + i * 30
         this.logo(i, rank.chain || rank.name, 40, y)
-        this.text(rank.name, 70, y + 4, 12.5, this.ink, false, body, 244)
+        const sameName = s.topCinemas.some((other: CinemaRank): boolean => other.name === rank.name && other.region !== rank.region)
+        const label = sameName ? (rank.region || '未填城市') + ' · ' + rank.name : rank.name
+        this.text(label, 70, y + 4, 12.5, this.ink, false, body, 244)
         this.text(rank.count + ' 场', 360, y + 5, 11.5, this.accent, false, digits, 45, true)
       })
     }

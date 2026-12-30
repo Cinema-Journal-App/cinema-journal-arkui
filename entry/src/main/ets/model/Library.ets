@@ -97,6 +97,8 @@ export interface Feature {
 }
 
 export interface Cinema {
+  key: string
+  label: string
   name: string
   region: string
   halls: string[]
@@ -108,6 +110,7 @@ export interface Library {
   featured: Feature[]
   canShuffle: boolean
   cinemas: Cinema[]
+  regionByCinema: Record<string, string>
   regions: string[]
   formats: string[]
   regionCount: number

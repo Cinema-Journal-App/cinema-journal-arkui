@@ -160,7 +160,7 @@ export struct Editor {
   aboutToAppear(): void {
     const film: Film | undefined = this.journal.editing
     if (film) { this.form.open(film, this.host.filesDir) }
-    this.cinemas = this.journal.library.cinemas.map((c: Cinema): string => c.name)
+    this.cinemas = Array.from(new Set<string>(this.journal.library.cinemas.map((c: Cinema): string => c.name)))
   }
 
   aboutToDisappear(): void {
@@ -234,7 +234,7 @@ export struct Editor {
       this.lastAdded = saved.title
       this.lastCompleted = !!this.form.before
       this.form = new TicketForm()
-      this.cinemas = this.journal.library.cinemas.map((c: Cinema): string => c.name)
+      this.cinemas = Array.from(new Set<string>(this.journal.library.cinemas.map((c: Cinema): string => c.name)))
       this.removedElsewhere = false
       this.scroller.scrollEdge(Edge.Top)
     } else {
@@ -261,12 +261,16 @@ export struct Editor {
       FormEntry({ keyName: 'cinema', nextField: 'hall', markText: this.form.marks['cinema'] ?? '', caption: '影院', fieldText: this.form.draft.cinema,
         prompt: '输入时会联想去过的影院', suggestions: this.cinemas,
         changeText: (text: string): void => {
-          this.form.draft.cinema = text
-          this.form.draft.region = this.journal.byCinema.get(text.trim())?.region ?? ''
+          const draft = this.form.draft
+          const regions = this.journal.library.regionByCinema
+          if (!draft.region || (!this.form.editingId && draft.region === regions[draft.cinema.trim()])) {
+            draft.region = regions[text.trim()] ?? ''
+          }
+          draft.cinema = text
         } })
       Divider().color(line)
       FormEntry({ keyName: 'hall', nextField: 'seat', markText: this.form.marks['hall'] ?? '', caption: '影厅', fieldText: this.form.draft.hall,
-        prompt: '杜比视界·全景声厅', suggestions: this.journal.byCinema.get(this.form.draft.cinema.trim())?.halls ?? [],
+        prompt: '杜比视界·全景声厅', suggestions: this.journal.byCinema.get(this.form.draft.region.trim() + '\n' + this.form.draft.cinema.trim())?.halls ?? [],
         changeText: (text: string): void => { this.form.draft.hall = text } })
       Divider().color(line)
       FormEntry({ keyName: 'seat', nextField: 'region', markText: this.form.marks['seat'] ?? '', caption: '座位', fieldText: this.form.draft.seat, prompt: '5排13座',

@@ -61,6 +61,19 @@ class Discovery(DataCase):
         self.put('fields.json', dict(tmdb=key, omdb='fixture', posterQuery='Across'))
         self.steps('film-p01', 'detailPoster-p01', 'posterKeys', 'fill-tmdb', 'fill-omdb', 'panelDone')
 
+    def test_filter_by_same_name_branch(self):
+        data = json.loads(ui.sample)
+        data['records'] = [data['records'][i] for i in (0, 1, 7)]
+        name = data['records'][0]['cinema']
+        data['records'][1]['cinema'] = name
+        self.reset(json.dumps(data, ensure_ascii=False).encode())
+        self.steps('search', 'filter-影院', '上海 · ' + name)
+        self.find('result-p02')
+        self.assertEqual([v['id'] for v in self.dump() if v['id'].startswith('result-')], ['result-p02'])
+        self.steps('filter-地区', '北京')
+        self.find('result-p08')
+        self.assertEqual([v['id'] for v in self.dump() if v['id'].startswith('result-')], ['result-p01', 'result-p08'])
+
     def test_combined_sort_edit(self):
         self.reset()
         self.put('fields.json', dict(query='北京 万达'))

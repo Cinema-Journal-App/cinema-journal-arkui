@@ -194,7 +194,7 @@ struct StatsBody {
       Repeat<CinemaRank>(this.stats!.topCinemas).each((r: RepeatItem<CinemaRank>) => {
         RankLine({ rank: r.item, order: r.index!, maximum: this.stats!.topCinemas[0].count }).id('rank-' + r.index)
           .onClick((): void => this.journal.cinema(r.item.region + '\n' + r.item.name.trim()))
-      }).key((v: CinemaRank): string => v.name)
+      }).key((v: CinemaRank): string => v.region + '\n' + v.name)
     }.alignItems(HorizontalAlign.Start).statCard()
   }
 
@@ -380,7 +380,7 @@ struct RankLine {
           Column() {
             Text(this.rank.name).fontSize(13).fontWeight(FontWeight.Medium).fontColor(ink)
               .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-            if (this.rank.region) { Text(this.rank.region).fontSize(11).fontColor(muted) }
+            Text(this.rank.region || '未填城市').fontSize(11).fontColor(muted)
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           Text(this.rank.count + ' 场').fontSize(12).fontColor(ink).fontFamily(mono)
         }.width('100%')

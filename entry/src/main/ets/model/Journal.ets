@@ -93,7 +93,7 @@ export class Journal {
   @Trace pages: Film[] = []
   @Trace seed: number = 0
   @Trace library: Library = {
-    items: [], sections: [], featured: [], canShuffle: false, cinemas: [], regions: [], formats: [], regionCount: 0, cinemaCount: 0
+    items: [], sections: [], featured: [], canShuffle: false, cinemas: [], regionByCinema: {}, regions: [], formats: [], regionCount: 0, cinemaCount: 0
   }
   options: RecordOptions = JSON.parse(core.recordOptions()) as RecordOptions
   @Trace keys: Credentials = emptyKeys()
@@ -260,7 +260,7 @@ export class Journal {
     const position = removed ? this.detailIndex() : 0
     this.byId = films
     this.byCinema.clear()
-    edition.library.cinemas.forEach((c: Cinema): void => { this.byCinema.set(c.name, c) })
+    edition.library.cinemas.forEach((c: Cinema): void => { this.byCinema.set(c.key, c) })
     this.options = edition.options
     this.library = edition.library
     if (this.pages.length > 0) {

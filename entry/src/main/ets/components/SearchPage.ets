@@ -54,7 +54,7 @@ export struct SearchPage {
   @Local yearText: string = ''
   @Local city: string = ''
   @Local formatText: string = ''
-  @Local cinemaName: string = ''
+  @Local cinemaKey: string = ''
   @Local photos: string[] = []
   @Local onlyPhoto: boolean = false
   @Local sortIndex: number = 0
@@ -67,7 +67,7 @@ export struct SearchPage {
   private request: number = 0
 
   get filtered(): boolean {
-    return !!(this.yearText || this.city || this.formatText || this.cinemaName || this.onlyPhoto || this.sortIndex)
+    return !!(this.yearText || this.city || this.formatText || this.cinemaKey || this.onlyPhoto || this.sortIndex)
   }
 
   get active(): boolean { return this.filtered || !!this.term.trim() }
@@ -135,7 +135,10 @@ export struct SearchPage {
   }
 
   @Monitor('journal.library')
-  updateData(): void { this.refresh(false) }
+  updateData(): void {
+    if (this.cinemaKey && !this.journal.byCinema.has(this.cinemaKey)) { this.cinemaKey = '' }
+    this.refresh(false)
+  }
 
   private refresh(reset: boolean = true, typing: boolean = false): void {
     const serial = ++this.request
@@ -147,9 +150,10 @@ export struct SearchPage {
   }
 
   private async lookup(serial: number, reset: boolean): Promise<void> {
+    const branch = this.journal.byCinema.get(this.cinemaKey)
     const filter: SearchFilter = {
       query: this.term, sort: sortIds[this.sortIndex], year: this.yearText ? parseInt(this.yearText) : undefined,
-      region: this.city || undefined, formatCategory: this.formatText || undefined, cinema: this.cinemaName || undefined,
+      region: branch?.region ?? (this.city || undefined), formatCategory: this.formatText || undefined, cinema: branch?.name,
       onlyWithPhoto: this.onlyPhoto, photoIDs: this.onlyPhoto ? this.photos : undefined
     }
     try {
@@ -170,7 +174,7 @@ export struct SearchPage {
     this.yearText = ''
     this.city = ''
     this.formatText = ''
-    this.cinemaName = ''
+    this.cinemaKey = ''
     this.onlyPhoto = false
     this.sortIndex = 0
     this.refresh()
@@ -184,11 +188,23 @@ export struct SearchPage {
 
   private select(label: string, choice: string): void {
     if (label === '年份') { this.yearText = choice }
-    if (label === '地区') { this.city = choice }
+    if (label === '地区') {
+      this.city = choice
+      if (this.journal.byCinema.get(this.cinemaKey)?.region !== choice) { this.cinemaKey = '' }
+    }
     if (label === '制式') { this.formatText = choice }
-    if (label === '影院') { this.cinemaName = choice }
+    if (label === '影院') { this.cinemaKey = choice }
     if (label === '排序') { this.sortIndex = Math.max(0, sortNames.indexOf(choice)) }
     this.refresh()
+  }
+
+  private display(label: string, entry: string): string {
+    return label === '影院' ? (this.journal.byCinema.get(entry)?.label ?? '') : entry
+  }
+
+  private caption(label: string, entry: string): string {
+    const text = this.display(label, entry)
+    return label === '影院' && text.length > 8 ? text.slice(0, 7) + '…' : text || label
   }
 
   private options(label: string, all: string, chosen: string, values: string[]): MenuElement[] {
@@ -196,7 +212,7 @@ export struct SearchPage {
     if (all) { options.push({ value: all + (!chosen ? '  ✓' : ''), action: (): void => this.select(label, '') }) }
     for (const entry of values) {
       const current = entry === chosen || (label === '排序' && !chosen && entry === sortNames[0])
-      options.push({ value: entry + (current ? '  ✓' : ''), action: (): void => this.select(label, entry) })
+      options.push({ value: this.display(label, entry) + (current ? '  ✓' : ''), action: (): void => this.select(label, entry) })
     }
     return options
   }
@@ -204,7 +220,7 @@ export struct SearchPage {
   @Builder
   choice($$: ChoiceOptions) {
     Row() {
-      SearchPill({ caption: $$.chosen.length > 8 && $$.label === '影院' ? $$.chosen.slice(0, 7) + '…' : $$.chosen || $$.label,
+      SearchPill({ caption: this.caption($$.label, $$.chosen),
         chosen: !!$$.chosen, hasOptions: true, sorting: $$.label === '排序' })
     }.height(45).bindMenu(this.options($$.label, $$.all, $$.chosen, $$.values)).id('filter-' + $$.label)
   }
@@ -221,7 +237,8 @@ export struct SearchPage {
           this.choice({ label: '制式', all: '全部制式', chosen: this.formatText, values: this.journal.library.formats })
         }
         if (this.journal.library.cinemas.length) {
-          this.choice({ label: '影院', all: '全部影院', chosen: this.cinemaName, values: this.journal.library.cinemas.map((c: Cinema): string => c.name) })
+          this.choice({ label: '影院', all: '全部影院', chosen: this.cinemaKey, values: this.journal.library.cinemas
+            .filter((c: Cinema): boolean => !this.city || c.region === this.city).map((c: Cinema): string => c.key) })
         }
         if (this.photos.length || this.onlyPhoto) {
           SearchPill({ caption: '有原图', chosen: this.onlyPhoto }).id('photos')
