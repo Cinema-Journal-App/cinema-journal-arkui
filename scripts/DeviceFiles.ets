@@ -14,7 +14,7 @@ export async function testTarget(host: common.UIAbilityContext, name: string): P
 }
 
 export function fillField(host: common.UIAbilityContext, key: string,
-  controller: TextInputController, length: number): void {
+  controller: TextInputController | TextAreaController, length: number): void {
   try {
     const fields = JSON.parse(fileIo.readTextSync(host.filesDir + '/fields.json')) as Record<string, string>
     if (length > 0) { controller.deleteText({ start: 0, end: length }) }

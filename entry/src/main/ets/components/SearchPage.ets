@@ -336,7 +336,7 @@ export struct SearchPage {
     NavDestination() {
       Stack() {
         Column() {
-          QueryField({ keyName: 'query', prompt: '片名、影院、城市、制式、备注', currentText: this.term,
+          QueryField({ keyName: 'query', prompt: '片名、影院、城市、制式、备注、自定义栏', currentText: this.term,
             collapsible: true, focusChanged: (value: boolean): void => { this.typing = value },
             update: (text: string): void => { this.term = text; this.refresh(true, true) } })
           this.filters()

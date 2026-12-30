@@ -7,6 +7,11 @@ export function localDay(day: Date = new Date()): string {
     '.' + String(day.getDate()).padStart(2, '0')
 }
 
+export interface RecordCustomField {
+  name: string
+  value: string
+}
+
 export interface Movie {
   id: string
   title: string
@@ -20,6 +25,7 @@ export interface Movie {
   price: number | null
   currency: string
   note: string | null
+  customFields?: RecordCustomField[]
   year: number
   updatedAt: number
 }
@@ -111,6 +117,7 @@ export interface Library {
   canShuffle: boolean
   cinemas: Cinema[]
   regionByCinema: Record<string, string>
+  customFieldNames: string[]
   regions: string[]
   formats: string[]
   regionCount: number
@@ -126,6 +133,23 @@ export interface RecordOptions {
 }
 
 @ObservedV2
+export class DraftField {
+  private static nextId: number = 0
+  readonly id: number = ++DraftField.nextId
+  @Trace name: string = ''
+  @Trace value: string = ''
+
+  constructor(name: string, value: string = '') {
+    this.name = name
+    this.value = value
+  }
+
+  get incomplete(): boolean {
+    return (this.name.trim().length === 0) !== (this.value.trim().length === 0)
+  }
+}
+
+@ObservedV2
 export class Draft {
   @Trace title: string = ''
   @Trace date: string = localDay()
@@ -138,6 +162,7 @@ export class Draft {
   @Trace priceText: string = ''
   @Trace currency: string = 'CNY'
   @Trace note: string = ''
+  @Trace customFields: DraftField[] = []
 
   fill(fields: Record<string, string>): void {
     this.title = fields['title'] ?? this.title
@@ -167,6 +192,7 @@ export class Draft {
     this.priceText = film.priceText
     this.currency = m.currency
     this.note = m.note ?? ''
+    this.customFields = (m.customFields ?? []).map((f: RecordCustomField): DraftField => new DraftField(f.name, f.value))
   }
 }
 
@@ -281,7 +307,8 @@ export class LibraryStore {
   async prepare(draft: Draft, id: string): Promise<Prepared> {
     try {
       return await taskpool.execute(prepare, this.payload, JSON.stringify(draft,
-        ['title', 'date', 'cinema', 'hall', 'seat', 'region', 'special', 'format', 'priceText', 'currency', 'note']), id) as Prepared
+        ['title', 'date', 'cinema', 'hall', 'seat', 'region', 'special', 'format', 'priceText', 'currency', 'note',
+          'customFields', 'name', 'value']), id) as Prepared
     } catch {
       throw new Error('请检查片名和日期后重试。')
     }

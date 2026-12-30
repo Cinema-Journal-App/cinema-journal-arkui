@@ -213,6 +213,22 @@ class Review(DataCase):
         self.assertEqual(len(sel), 1, f'分享横竖版分段选中态异常: {sel}')
         return int(sel[0].split('-')[1])
 
+    def test_custom_fields_are_opt_in(self):
+        data = json.loads(ui.sample)
+        data['schema'] = 6
+        data['records'][1]['customFields'] = [dict(name='同行人', value='小林'), dict(name='同行人', value='小艺\n小安')]
+        self.reset(json.dumps(data, ensure_ascii=False).encode())
+        self.steps('film-p02', 'share')
+        _, hidden = self.png(2238)
+        self.steps('shareFields', '同行人 · 小艺 小安')
+        self.png(2421)
+        self.steps('shareFields', '✓ 同行人 · 小艺 小安')
+        self.assertEqual(hidden, self.png(2238)[1])
+        self.steps('shareFields', '同行人 · 小林', 'layout-1')
+        self.png(672)
+        self.steps('shareDone', 'share')
+        self.png(2238)
+
     def test_six_images_and_year_switch(self):
         self.reset()
         self.steps('film-p02', 'share')

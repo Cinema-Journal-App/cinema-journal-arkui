@@ -74,6 +74,13 @@ class Discovery(DataCase):
         self.find('result-p08')
         self.assertEqual([v['id'] for v in self.dump() if v['id'].startswith('result-')], ['result-p01', 'result-p08'])
 
+    def test_search_custom_fields_from_ios(self):
+        self.reset((core / 'fixtures/custom_fields.ios.json').read_bytes())
+        self.put('fields.json', dict(query='同行人 Yui 2027'))
+        self.steps('search', 'fill-query')
+        self.find('result-custom-abc')
+        self.assertEqual([v['id'] for v in self.dump() if v['id'].startswith('result-')], ['result-custom-abc'])
+
     def test_combined_sort_edit(self):
         self.reset()
         self.put('fields.json', dict(query='北京 万达'))

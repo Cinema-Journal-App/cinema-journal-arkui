@@ -3,7 +3,7 @@ import { AnimatorResult, LengthMetrics, window } from '@kit.ArkUI'
 import { KeyCode } from '@kit.InputKit'
 import { styleBars } from '../model/WindowLayout'
 import { Journal } from '../model/Journal'
-import { Film } from '../model/Library'
+import { Film, RecordCustomField } from '../model/Library'
 import { amber, iconColor, MediaMaterial, mono, paper, themeColor, PageFocus, PlaybackMaterial, supportsPlaybackGlass } from './Design'
 import { backdropIndices, Poster, CoverImage, PrintBadge } from './Poster'
 import { Barcode, Perforation, TicketTags } from './Ticket'
@@ -844,6 +844,13 @@ struct TicketReverse {
           this.field('制式', this.film.record.format)
           if (this.film.record.price !== null) { this.field('票价', this.film.priceLabel) }
           this.field('备注', this.film.record.note ?? '')
+          ForEach(this.film.record.customFields ?? [], (field: RecordCustomField) => {
+            Column({ space: 1 }) {
+              Text(field.name).fontColor('#99FFFFFF').fontSize(10)
+              Text(field.value).fontColor('#EBFFFFFF').fontSize(13).lineHeight(17)
+            }.width('100%').alignItems(HorizontalAlign.Start)
+            .accessibilityGroup(true).accessibilityText(field.name + '，' + field.value)
+          }, (field: RecordCustomField, i: number): string => i + JSON.stringify(field))
         }.width('100%').alignItems(HorizontalAlign.Start)
       }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Off)
       Perforation().height(1).width('100%')

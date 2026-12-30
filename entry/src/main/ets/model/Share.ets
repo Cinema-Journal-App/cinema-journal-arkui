@@ -5,7 +5,7 @@ import { fileIo, fileUri } from '@kit.CoreFileKit'
 import { image } from '@kit.ImageKit'
 import { photoAccessHelper } from '@kit.MediaLibraryKit'
 import { systemShare } from '@kit.ShareKit'
-import { Film, Library, localDay, RecordOptions } from './Library'
+import { Film, Library, localDay, RecordCustomField, RecordOptions } from './Library'
 import { amount, CinemaRank, FilmStatistics, Spend } from './Statistics'
 import { coverImage } from './FilmCatalog'
 import { ArtPhoto, CardArt, cover, picture, CardLayout, ReportArt, ShareImage } from './ShareArt'
@@ -79,7 +79,7 @@ async function drawPng(json: string, badges: ArrayBuffer[], variant: CardLayout,
 }
 
 export async function renderPng(host: common.UIAbilityContext, content: ReportArt, variant: CardLayout,
-  dark: boolean): Promise<ShareImage> {
+  dark: boolean, fields: RecordCustomField[] = []): Promise<ShareImage> {
   const names = content.stats ? content.stats.topCinemas.slice(0, 3).map((c: CinemaRank): string => c.logo ?? '') :
     [content.film?.print.chainLogo ?? '']
   const badges: ArrayBuffer[] = []
@@ -105,7 +105,10 @@ export async function renderPng(host: common.UIAbilityContext, content: ReportAr
       if (created < now - 86400000) { await fileIo.unlink(dir + '/' + old) }
     }
     const path = dir + '/yingjian-' + (content.stats?.selectedYear ?? content.film?.ticketNumber) + '-' + now + '.png'
-    const height = await taskpool.execute(drawPng, JSON.stringify(content), badges, variant, dark, path) as number
+    const art: ReportArt = {
+      film: content.film, stats: content.stats, costs: content.costs, today: content.today, photos: content.photos, fields: fields
+    }
+    const height = await taskpool.execute(drawPng, JSON.stringify(art), badges, variant, dark, path) as number
     return { path: path, height: height, variant: variant }
   } catch {
     throw new Error('图片生成未完成，请检查可用空间')

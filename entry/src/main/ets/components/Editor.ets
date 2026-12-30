@@ -3,7 +3,7 @@ import { common } from '@kit.AbilityKit'
 import { TicketForm } from '../model/TicketForm'
 import { FieldMark, TicketScanner } from './TicketScanner'
 import { TicketZoom } from './TicketImage'
-import { Draft, Film, localDay, Movie, Cinema } from '../model/Library'
+import { Draft, DraftField, Film, localDay, Movie, Cinema } from '../model/Library'
 import { Journal } from '../model/Journal'
 import { accent, BarAction, ink, line, muted, paper, surface, themeColor } from './Design'
 
@@ -22,6 +22,7 @@ struct FormEntry {
   @Param markText: string = ''
   @Param suggestions: string[] = []
   @Param fixedChoices: boolean = false
+  @Param multiline: boolean = false
   @Event changeText: (text: string) => void = () => {}
 
   @Computed
@@ -52,7 +53,7 @@ struct FormEntry {
         if (this.caption) {
           Text(this.caption).fontColor(muted).fontSize(16).width(68)
         }
-        if (this.keyName === 'note') {
+        if (this.multiline) {
           TextArea({ text: this.fieldText, placeholder: this.prompt }).id(this.keyName)
             .layoutWeight(1).fontSize(16).fontColor(ink)
             .placeholderColor(0xB3000000 + (themeColor(this.getUIContext(), muted) & 0xFFFFFF)).minLines(1)
@@ -155,6 +156,7 @@ export struct Editor {
   @Local lastCompleted: boolean = false
   @Local removedElsewhere: boolean = false
   private scroller: Scroller = new Scroller()
+  private newField: string = ''
   private cinemas: string[] = []
 
   aboutToAppear(): void {
@@ -185,7 +187,36 @@ export struct Editor {
 
   @Computed
   get canSave(): boolean {
-    return !this.locked && !this.form.progress && this.form.draft.title.trim().length > 0
+    return !this.locked && !this.form.progress && this.form.draft.title.trim().length > 0 &&
+      !this.form.draft.customFields.some((field: DraftField): boolean => field.incomplete)
+  }
+
+  @Computed
+  get fieldNames(): string[] {
+    const used = this.form.draft.customFields.map((field: DraftField): string => field.name.trim())
+    const names = this.journal.library.customFieldNames.concat(['同行人', '票类', '购票平台', '电影节'])
+    return Array.from(new Set<string>(names)).filter((name: string): boolean => !used.includes(name)).slice(0, 8)
+  }
+
+  private focusField(key: string): void {
+    try { this.getUIContext().getFocusController().requestFocus(key) }
+    catch { console.warn('自定义栏暂时无法接收键盘输入') }
+  }
+
+  private addField(name: string): void {
+    const rows = this.form.draft.customFields
+    if (name) {
+      for (let i = rows.length - 1; i >= 0; i--) {
+        if (rows[i].name.trim().length === 0) {
+          rows[i].name = name
+          this.focusField('customValue-' + rows[i].id)
+          return
+        }
+      }
+    }
+    const field = new DraftField(name)
+    this.newField = (name ? 'customValue-' : 'customName-') + field.id
+    rows.push(field)
   }
 
   @Monitor('journal.library')
@@ -306,9 +337,59 @@ export struct Editor {
           .bindMenu(this.currencies()).id('currency')
       }.width('100%')
       Divider().color(line)
-      FormEntry({ keyName: 'note', markText: this.form.marks['note'] ?? '', caption: '备注', fieldText: this.form.draft.note, prompt: '点映 / 路演 / 配音版本…',
+      FormEntry({ keyName: 'note', multiline: true, markText: this.form.marks['note'] ?? '', caption: '备注', fieldText: this.form.draft.note, prompt: '点映 / 路演 / 配音版本…',
         changeText: (text: string): void => { this.form.draft.note = text } })
     }.formCard()
+  }
+
+  @Builder
+  customFields() {
+    Column() {
+      ForEach(this.form.draft.customFields, (field: DraftField) => {
+        Column() {
+          Row() {
+            FormEntry({ keyName: 'customName-' + field.id, nextField: 'customValue-' + field.id,
+              caption: '栏名', fieldText: field.name, prompt: '如同行人',
+              changeText: (text: string): void => { field.name = text } }).layoutWeight(1)
+            Button({ type: ButtonType.Circle }) {
+              Text('−').fontSize(21).fontColor(muted)
+            }.width(36).height(36).backgroundColor(Color.Transparent).id('removeCustom-' + field.id)
+            .accessibilityText('删除自定义栏 ' + field.name)
+            .onClick((): void => {
+              this.form.draft.customFields = this.form.draft.customFields.filter((row: DraftField): boolean => row.id !== field.id)
+            })
+          }.width('100%')
+          FormEntry({ keyName: 'customValue-' + field.id, multiline: true, caption: '内容',
+            fieldText: field.value, prompt: '填写内容', changeText: (text: string): void => { field.value = text } })
+          if (field.incomplete) {
+            Text('请补全栏名和内容，或删除这一栏').fontSize(12).fontColor(accent).margin({ bottom: 10 })
+          }
+          Divider().color(line)
+        }.width('100%').alignItems(HorizontalAlign.Start).onAppear((): void => {
+          if (this.newField) {
+            this.focusField(this.newField)
+            this.newField = ''
+          }
+        })
+      }, (field: DraftField): string => field.id.toString())
+      Text('＋ 添加自定义栏').height(48).fontSize(16).fontColor(accent).id('addCustomField')
+        .accessibilityText('添加自定义栏').onClick((): void => this.addField(''))
+      if (this.fieldNames.length) {
+        Scroll() {
+          Row({ space: 7 }) {
+            ForEach(this.fieldNames, (name: string) => {
+              Text(name).fontSize($r('app.float.filterChip')).fontColor(ink)
+                .padding({ left: 11, right: 11, top: 6, bottom: 6 }).borderRadius(20)
+                .backgroundColor(0x10000000 + (themeColor(this.getUIContext(), ink) & 0xFFFFFF))
+                .onClick((): void => this.addField(name))
+            }, (name: string): string => name)
+          }
+        }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+        .width('100%').align(Alignment.Start).padding({ bottom: 14 })
+      }
+    }.alignItems(HorizontalAlign.Start).formCard()
+    Text('只记在这次观影里。分享票根时，可单独选择要显示的栏。')
+      .fontSize(12).lineHeight(18).fontColor(muted).padding({ left: 14, right: 14, top: 9, bottom: 9 })
   }
 
   private runInitialAction(): void {
@@ -362,6 +443,8 @@ export struct Editor {
                 this.formats()
                 this.heading('票价与备注')
                 this.priceNote()
+                this.heading('自定义栏')
+                this.customFields()
                 if (this.form.adding) {
                   Button('保存并记下一张').width('100%').height(48).fontColor(accent)
                     .backgroundColor(surface).border({ width: 1, color: accent }).margin({ top: 22 })

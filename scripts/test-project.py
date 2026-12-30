@@ -46,12 +46,14 @@ if kind in ('uitest', 'data', 'tickets') and not args.release:
                         "Button('填入样例片名').id('sampleTitle').onClick((): void => { titleInput.addText('P11Movie') })")
     if kind == 'tickets':
         code = "import { fillField } from './DeviceFiles'\n" + form.read_text()
-        code = code.replace('struct FormEntry {', 'struct FormEntry {\n  private input = new TextInputController()')
+        code = code.replace('struct FormEntry {', 'struct FormEntry {\n  private input = new TextInputController()\n  private area = new TextAreaController()')
         code = code.replace('TextInput({ text: this.fieldText,', 'TextInput({ controller: this.input, text: this.fieldText,')
+        code = code.replace('TextArea({ text: this.fieldText,', 'TextArea({ controller: this.area, text: this.fieldText,')
         code = code.replace('}).id(this.keyName)', '}).enableKeyboardOnFocus(false).id(this.keyName)')
         code = code.replace('Text(this.caption)', """Text(this.caption)
             .id('fill-' + this.keyName).onClick((): void => {
-              fillField(this.getUIContext().getHostContext() as common.UIAbilityContext, this.keyName, this.input, this.fieldText.length)
+              fillField(this.getUIContext().getHostContext() as common.UIAbilityContext, this.keyName,
+                this.multiline ? this.area : this.input, this.fieldText.length)
             })""")
         model = main / 'ets/model'
         tickets = model / 'TicketForm.ets'

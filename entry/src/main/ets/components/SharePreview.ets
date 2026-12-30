@@ -2,11 +2,11 @@ import { FormSheet } from './PanelParts'
 import { common } from '@kit.AbilityKit'
 import { fileUri } from '@kit.CoreFileKit'
 import { Journal } from '../model/Journal'
-import { YearBlock } from '../model/Library'
+import { RecordCustomField, YearBlock } from '../model/Library'
 import { CardLayout, ReportArt, ShareImage } from '../model/ShareArt'
 import { artwork, renderPng, savePng, sendPng } from '../model/Share'
 import { ReviewSwitch } from './StatsCharts'
-import { accent, BarAction, Chevron, iconColor, ink, isDark, line, onAccent, paper, surface } from './Design'
+import { accent, BarAction, Chevron, iconColor, ink, isDark, line, muted, onAccent, paper, surface } from './Design'
 
 @ComponentV2
 export struct SharePreview {
@@ -15,6 +15,7 @@ export struct SharePreview {
   @Local showYears: boolean = false
   @Local styleIndex: number = 0
   @Local variant: CardLayout = CardLayout.Portrait
+  @Local shared: number[] = []
   @Local preview?: ShareImage
   @Local private shown?: ShareImage
   @Local failed: boolean = false
@@ -37,6 +38,11 @@ export struct SharePreview {
   @Computed
   get ready(): boolean { return !!this.preview && this.preview.path === this.shown?.path }
 
+  @Computed
+  get customFields(): RecordCustomField[] {
+    return this.year ? [] : this.journal.byId.get(this.journal.shareID)?.record.customFields ?? []
+  }
+
   // 新图在旧图下方解码。两张图各用自己的宽高比，交接时保留滚动容器。
   @Computed
   get layers(): ShareImage[] {
@@ -48,6 +54,10 @@ export struct SharePreview {
 
   @Monitor('journal.library')
   refresh(): void {
+    if (this.shared.length) {
+      this.shared = []
+      this.shown = undefined
+    }
     this.photos = undefined
     this.draw()
   }
@@ -64,7 +74,8 @@ export struct SharePreview {
         if (key !== this.request) { return }
         this.photos = art
       }
-      const file = await renderPng(this.host, this.photos, this.variant, this.styleIndex === 0)
+      const fields = this.customFields.filter((field: RecordCustomField, i: number): boolean => this.shared.includes(i))
+      const file = await renderPng(this.host, this.photos, this.variant, this.styleIndex === 0, fields)
       if (key === this.request) { this.preview = file }
     } catch {
       if (key === this.request) { this.failed = true }
@@ -91,6 +102,20 @@ export struct SharePreview {
     if (!this.ready || !this.preview) { return }
     try { await sendPng(this.host, this.preview, this.year ? this.year + ' 年度观影报告' : '影见 · 观影票根') }
     catch (error) { this.notifyUser((error as Error).message) }
+  }
+
+  private fieldMenu(): MenuElement[] {
+    return this.customFields.map((field: RecordCustomField, i: number): MenuElement => {
+      const selected = this.shared.includes(i)
+      return {
+        value: (selected ? '✓ ' : '') + field.name + ' · ' + field.value.replace(/\n/g, ' '),
+        action: (): void => {
+          this.shared = selected ? this.shared.filter((n: number): boolean => n !== i) : this.shared.concat([i])
+          this.shown = undefined
+          this.draw()
+        }
+      }
+    })
   }
 
   private years(): MenuElement[] {
@@ -126,6 +151,14 @@ export struct SharePreview {
           select: (i: number): void => { if (i !== this.variant) { this.variant = i; this.draw() } } })
       }
     }.width('100%').constraintSize({ maxWidth: 650 }).padding({ left: 16, right: 16, top: 6, bottom: 11 })
+    if (this.customFields.length > 0) {
+      Row({ space: 8 }) {
+        Text('显示自定义栏').fontColor(ink).fontSize(14).layoutWeight(1)
+        Text(this.shared.length ? '已选 ' + this.shared.length + ' 项' : '全部隐藏').fontSize(14).fontColor(muted)
+        Chevron({ tint: muted, side: 10 }).rotate({ angle: 90 })
+      }.width('100%').constraintSize({ maxWidth: 650 }).height(46).padding({ left: 20, right: 20 })
+      .id('shareFields').bindMenu(this.fieldMenu())
+    }
   }
 
   @Builder

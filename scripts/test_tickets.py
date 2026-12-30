@@ -86,10 +86,36 @@ class Tickets(DataCase):
         cities = {r['id']: r['region'] for r in self.payload()['records']}
         self.assertEqual(cities, {'p01': '北京', 'p02': '', 'p08': '北京'})
 
+    def test_custom_fields(self):
+        self.reset()
+        self.steps('film-p02', 'edit')
+        self.swipe_form()
+        self.steps('addCustomField')
+        key = self.find_prefix('customName-')['id'].split('-')[-1]
+        self.put('fields.json', {f'customName-{key}': ' 映后交流 ', f'customValue-{key}': '主创见面\n第二场'})
+        self.steps(f'fill-customName-{key}')
+        self.assertEqual('false', self.find('save')['enabled'])
+        self.steps(f'fill-customValue-{key}', 'save')
+        self.find('title-p02')
+        self.restart()
+        row = next(r for r in self.payload()['records'] if r['id'] == 'p02')
+        self.assertEqual([dict(name='映后交流', value='主创见面\n第二场')], row['customFields'])
+        self.steps('add')
+        self.swipe_form()
+        self.steps('映后交流')
+        self.assertNotIn('主创见面', self.find_prefix('customValue-')['text'])
+        self.steps('cancel', 'film-p02', 'edit')
+        self.swipe_form()
+        self.steps(self.find_prefix('removeCustom-')['id'], 'save')
+        self.find('title-p02')
+        row = next(r for r in self.payload()['records'] if r['id'] == 'p02')
+        self.assertNotIn('customFields', row)
+
     def test_complete_and_revert(self):
         data = json.loads(ui.sample)
         old = next(r for r in data['records'] if r['id'] == 'p09')
-        old.update(hall='原有影厅', note='保留备注')
+        data['schema'] = 6
+        old.update(hall='原有影厅', note='保留备注', customFields=[dict(name='同行人', value='小林')])
         self.reset(json.dumps(data, ensure_ascii=False).encode())
         self.steps('add')
         self.album()
@@ -107,6 +133,7 @@ class Tickets(DataCase):
         row = next(r for r in rows if r['id'] == 'p09')
         self.assertEqual((row['date'], row['seat'], row['hall'], row['note'], row['price']),
                          ('2026.07.18', '6排9座', '原有影厅', '保留备注', 68))
+        self.assertEqual(old['customFields'], row['customFields'])
         self.image('p09')
         self.assertNotIn('TicketPhotos', self.read().decode())
         self.steps('search', 'photos')
@@ -258,6 +285,11 @@ class Tickets(DataCase):
         self.swipe_form()
         if not any(v['id'] == 'saveNext' for v in self.dump()):
             self.swipe_form()
+        self.steps('同行人')
+        value = self.find_prefix('customValue-')['id']
+        self.put('fields.json', {value: '小林'})
+        self.steps('fill-' + value)
+        self.swipe_form()
         self.steps('saveNext', '跳过')
         self.find('已添加《晚风吹过》，接着记下一张')
         ui.shell('-b', ui.bundle, 'rm', photos)
@@ -265,7 +297,10 @@ class Tickets(DataCase):
         self.album('turned')
         self.steps('archive', 'save')
         self.find('counts')
-        self.assertEqual(len(self.payload()['records']), 2)
+        rows = self.payload()['records']
+        self.assertEqual(2, len(rows))
+        self.assertEqual([('晚风吹过', [dict(name='同行人', value='小林')])],
+                         [(r['title'], r['customFields']) for r in rows if 'customFields' in r])
         self.steps('search')
         self.find('filters')
         self.assertFalse(any(n['id'] == 'photos' for n in self.dump()))

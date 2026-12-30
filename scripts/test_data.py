@@ -99,6 +99,21 @@ class DataCase(ui.DeviceCase):
 
 
 class Settings(DataCase):
+    def test_custom_fields_backup_and_csv(self):
+        sample = (core / 'fixtures/custom_fields.ios.json').read_bytes()
+        self.reset(sample)
+        expected = {r['title']: r.get('customFields') for r in json.loads(sample)['records']}
+        self.steps('more', '设置')
+        full = self.backup()
+        self.assertEqual(6, full['schema'])
+        self.assertEqual(expected, {r['title']: r.get('customFields') for r in full['records']})
+        self.steps('exportCsv')
+        self.find('已导出观影数据库。')
+        self.put('input.csv', self.exported('csv'))
+        self.steps('importFile', 'replace', '确认替换')
+        self.find('已替换为 2 场。')
+        self.assertEqual(expected, {r['title']: r.get('customFields') for r in self.payload()['records']})
+
     def test_transfer(self):
         self.reset()
         self.steps('more', '设置')

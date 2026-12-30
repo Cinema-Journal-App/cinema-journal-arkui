@@ -1,7 +1,7 @@
 import { fileIo } from '@kit.CoreFileKit'
 import { LengthMetricsUnit } from '@kit.ArkUI'
 import { image } from '@kit.ImageKit'
-import { Film } from './Library'
+import { Film, RecordCustomField } from './Library'
 import { changeLabel, CinemaRank, daysInMonth, FilmStatistics, FormatPart, heat, period, Rewatch, rgb } from './Statistics'
 
 export enum CardLayout { Portrait, Landscape, Annual }
@@ -12,6 +12,12 @@ export interface ReportArt {
   costs: string[]
   today: string
   photos: string[]
+  fields?: RecordCustomField[]
+}
+
+interface WrappedField {
+  name: string[]
+  value: string[]
 }
 
 export interface ShareImage {
@@ -303,7 +309,12 @@ export class CardArt {
     const cinemaY = dateY + 44
     const hallY = cinemaY + 51 + Math.max(0, cinema.length * 17 - 22) + (r.region ? 17 : 0)
     const priceY = hallY + 44 + (Math.max(hall.length, seat.length) - 1) * 17
-    const stub = priceY + 53 + (note.length ? 27 + note.length * 17 : 0)
+    const details = (this.input.fields ?? []).map((field: RecordCustomField): WrappedField => {
+      return { name: this.wrap(field.name, 320, 10, true), value: this.wrap(field.value, 320) }
+    })
+    let y = priceY + 44 + (note.length ? 27 + note.length * 17 : 0)
+    const stub = y + 9 + details.reduce((total: number, field: WrappedField): number =>
+      total + 12 + field.name.length * 15 + field.value.length * 17, 0)
     this.page(stub + 110)
     const c = this.ctx
     c.save()
@@ -336,6 +347,17 @@ export class CardArt {
     this.field('座位', seat, hallY, 207)
     this.field('票价', [f.priceLabel], priceY, 40, digits)
     if (note.length) { this.field('备注', note, priceY + 44) }
+    for (const field of details) {
+      for (const row of field.name) {
+        this.text(row, 40, y, 10, this.muted, true)
+        y += 15
+      }
+      for (const row of field.value) {
+        this.text(row, 40, y, 14)
+        y += 17
+      }
+      y += 12
+    }
     this.tear(stub)
     this.barcode(f.ticketNumber, 40, stub + 21, 140, 32)
     this.text('NO.' + f.ticketNumber, 40, stub + 59, 10, this.muted, false, digits, 150, false, 2)
@@ -350,10 +372,19 @@ export class CardArt {
   }
 
   private landscape(f: Film): void {
-    this.page(315, true)
+    this.font(11)
+    const fields = this.input.fields ?? []
+    const labelWidth = Math.min(96, fields.reduce((width: number, field: RecordCustomField): number =>
+      Math.max(width, this.ctx.measureText(field.name).width), 26))
+    const details = fields.map((field: RecordCustomField): WrappedField => {
+      return { name: this.wrap(field.name, labelWidth, 11), value: this.wrap(field.value, 316 - labelWidth, 12.5) }
+    })
+    const extra = details.reduce((total: number, field: WrappedField): number =>
+      total + 5 + Math.max(field.name.length, field.value.length) * 16, 0)
+    this.page(315 + extra, true)
     const r = f.record
-    this.poster(f, 40, 46.5, 148, false)
-    this.rule(210, 34, 210, 281, true)
+    this.poster(f, 40, 46.5 + extra / 2, 148, false)
+    this.rule(210, 34, 210, 281 + extra, true)
     this.text('影见 · CINEMA JOURNAL', 232, 37, 10, this.accent, true, body, 230, false, 2.2)
     this.text('第 ' + f.ordinal + ' 部', 560, 37, 11, this.muted, false, digits, 104, true)
     const title = this.wrap(r.title, 328, 22, true)
@@ -368,10 +399,16 @@ export class CardArt {
       this.text(labels[i], 232, top, 11, this.muted)
       this.text(val || '—', 270, top - 1, 12.5, this.ink, false, i === 0 || i === 3 ? digits : body, 290)
     })
-    this.rule(232, 246, 560, 246, true)
-    this.barcode(f.ticketNumber, 232, 256, 112, 22)
-    this.text('NO.' + f.ticketNumber, 354, 262, 10, this.muted, false, digits)
-    if (r.note) { this.text(r.note, 560, 261, 11, this.accent, false, body, 116, true) }
+    let y = 241
+    for (const field of details) {
+      field.name.forEach((row: string, i: number): void => this.text(row, 232, y + i * 16, 11, this.muted))
+      field.value.forEach((row: string, i: number): void => this.text(row, 244 + labelWidth, y - 1 + i * 16, 12.5))
+      y += 5 + Math.max(field.name.length, field.value.length) * 16
+    }
+    this.rule(232, 246 + extra, 560, 246 + extra, true)
+    this.barcode(f.ticketNumber, 232, 256 + extra, 112, 22)
+    this.text('NO.' + f.ticketNumber, 354, 262 + extra, 10, this.muted, false, digits)
+    if (r.note) { this.text(r.note, 560, 261 + extra, 11, this.accent, false, body, 116, true) }
   }
 
   private cell(x: number, y: number, n: number): void {

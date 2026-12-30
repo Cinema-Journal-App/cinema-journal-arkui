@@ -93,7 +93,8 @@ export class Journal {
   @Trace pages: Film[] = []
   @Trace seed: number = 0
   @Trace library: Library = {
-    items: [], sections: [], featured: [], canShuffle: false, cinemas: [], regionByCinema: {}, regions: [], formats: [], regionCount: 0, cinemaCount: 0
+    items: [], sections: [], featured: [], canShuffle: false, cinemas: [], regionByCinema: {}, regions: [], formats: [],
+    customFieldNames: [], regionCount: 0, cinemaCount: 0
   }
   options: RecordOptions = JSON.parse(core.recordOptions()) as RecordOptions
   @Trace keys: Credentials = emptyKeys()

@@ -138,7 +138,7 @@ class DeviceCase(unittest.TestCase):
 
 class Journal(DeviceCase):
     def test_read_failures(self):
-        too_new = b'{"schema":6,"records":[]}'
+        too_new = b'{"schema":7,"records":[]}'
         self.reset(too_new)
         self.find('这份存档由新版影见创建，请更新应用后再读取。')
         self.assertEqual(self.read(), too_new)

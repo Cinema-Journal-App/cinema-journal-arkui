@@ -1,5 +1,5 @@
 import { PathShape, UIContext, LengthMetrics } from '@kit.ArkUI'
-import { Film } from '../model/Library'
+import { Film, RecordCustomField } from '../model/Library'
 import { accent, ink, mono, muted, serif, SmallLabel, surface } from './Design'
 import { CompactTags, Poster, PrintBadge } from './Poster'
 import { ticketCorner } from './TicketMotion'
@@ -304,6 +304,9 @@ export struct TicketStub {
         this.hall()
         this.formatLine()
         if (this.film.record.note) { TicketField({ caption: '备注', contentText: this.film.record.note }) }
+        ForEach(this.film.record.customFields ?? [], (field: RecordCustomField) => {
+          TicketField({ caption: field.name, contentText: field.value })
+        }, (field: RecordCustomField, i: number): string => i + JSON.stringify(field))
       }.width('100%').padding({ left: 22, right: 22, top: 20, bottom: 24 }).alignItems(HorizontalAlign.Start)
       Perforation().height(1).width('100%')
       this.stub()
