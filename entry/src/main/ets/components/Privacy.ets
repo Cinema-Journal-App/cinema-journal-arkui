@@ -122,7 +122,7 @@ export struct CreditsPanel {
             PanelHeading({ caption: '影片资料与海报' })
             Column({ space: 12 }) {
               Column() {
-                Image($rawfile('logos/tmdb.svg')).width(132).aspectRatio(273.42 / 35.52).objectFit(ImageFit.Contain)
+                Image($rawfile('tmdb.svg')).width(132).aspectRatio(273.42 / 35.52).objectFit(ImageFit.Contain)
                   .id('tmdbLogo')
               }.width('100%').height(64).justifyContent(FlexAlign.Center).backgroundColor('#FFFFFF')
                 .borderRadius(12).alignItems(HorizontalAlign.Center)
