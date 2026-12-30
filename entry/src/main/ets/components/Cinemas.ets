@@ -352,7 +352,7 @@ struct CinemaOverview {
             Column() {
               Row() {
                 Text(g.item.label).fontColor(ink).fontSize(21).fontWeight(FontWeight.Bold).layoutWeight(1)
-                Text(g.item.keys.length + ' 家  ·  ' + g.item.visits + ' 场').fontSize(12).fontColor(muted)
+                Text(g.item.visits + ' 场').fontSize(12).fontColor(muted)
               }.width('100%').margin({ top: 20, bottom: 10 })
               Column() {
                 Repeat<string>(g.item.keys).each((k: RepeatItem<string>) => {
@@ -369,7 +369,7 @@ struct CinemaOverview {
         if (!this.desk.groups.length) {
           ListItem() {
             Column({ space: 10 }) {
-              Text(this.desk.venues.length ? '没有符合条件的影院' : '记下看电影的地方，这里会按城市整理。')
+              Text(this.desk.venues.length ? '没有符合条件的影院' : '记下看电影的地方，就能按城市或院线筛选。')
                 .fontColor(muted).fontSize(15)
               if (this.desk.venues.length) {
                 Button('显示全部影院').fontColor(accent).backgroundColor(Color.Transparent).onClick((): void => this.update({}))

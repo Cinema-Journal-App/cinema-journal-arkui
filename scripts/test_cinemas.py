@@ -23,6 +23,25 @@ class Cinemas(DataCase):
         self.steps('toolBack', 'mostVisited')
         self.find('cinemaMenu')
 
+    def test_all_cities_orders_cinemas_across_regions_and_within_chain(self):
+        rows = json.loads(ui.sample)['records']
+        rows[17]['cinema'] = '万达影城（西单店）'
+        self.reset(seed([rows[i] for i in (0, 1, 2, 7, 11, 17, 30)]))
+
+        def order(*ids):
+            self.find(f'{len(ids)} 家影院')
+            visible = [v['id'] for v in self.dump() if v['id'].startswith('cinemaRow-')]
+            self.assertEqual(visible, [f'cinemaRow-{key}' for key in ids])
+
+        self.steps('cinemas')
+        order('p01', 'p02', 'p03', 'p18')
+        self.steps('chain-万达')
+        order('p01', 'p02', 'p18')
+        self.steps('city-北京')
+        order('p01', 'p18')
+        self.steps('allCities')
+        order('p01', 'p02', 'p18')
+
     def test_filters_and_manual_merge(self):
         rows = json.loads(ui.sample)['records'][:3]
         self.reset(seed(rows))
@@ -43,7 +62,8 @@ class Cinemas(DataCase):
         self.assertEqual(cinemas['p01'], rows[2]['cinema'])
         self.assertEqual(cinemas['p02'], rows[1]['cinema'])
         self.steps('toolBack')
-        self.find('1 家  ·  2 场')
+        self.find('1 家影院')
+        self.find('2 场')
         self.steps('allCities')
         self.find('cinemaRow-p02')
         self.find('cinemaRow-p01')
