@@ -194,7 +194,7 @@ export struct Editor {
   @Computed
   get fieldNames(): string[] {
     const used = this.form.draft.customFields.map((field: DraftField): string => field.name.trim())
-    const names = this.journal.library.customFieldNames.concat(['同行人', '票类', '购票平台', '电影节'])
+    const names = (this.journal.library.customFieldNames ?? []).concat(['同行人', '票类', '购票平台', '电影节'])
     return Array.from(new Set<string>(names)).filter((name: string): boolean => !used.includes(name)).slice(0, 8)
   }
 

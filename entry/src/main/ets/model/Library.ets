@@ -117,7 +117,7 @@ export interface Library {
   canShuffle: boolean
   cinemas: Cinema[]
   regionByCinema: Record<string, string>
-  customFieldNames: string[]
+  customFieldNames?: string[]
   regions: string[]
   formats: string[]
   regionCount: number
@@ -305,12 +305,19 @@ export class LibraryStore {
   }
 
   async prepare(draft: Draft, id: string): Promise<Prepared> {
+    let prepared: Prepared
     try {
-      return await taskpool.execute(prepare, this.payload, JSON.stringify(draft,
+      prepared = await taskpool.execute(prepare, this.payload, JSON.stringify(draft,
         ['title', 'date', 'cinema', 'hall', 'seat', 'region', 'special', 'format', 'priceText', 'currency', 'note',
           'customFields', 'name', 'value']), id) as Prepared
     } catch {
       throw new Error('请检查片名和日期后重试。')
     }
+    const filled = draft.customFields.filter((f: DraftField): boolean =>
+      f.name.trim().length > 0 || f.value.trim().length > 0).length
+    if ((prepared.record.customFields?.length ?? 0) !== filled) {
+      throw new Error('当前版本无法完整保存自定义栏。请先复制填写的内容，再更新影见。')
+    }
+    return prepared
   }
 }

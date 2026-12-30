@@ -623,7 +623,11 @@ class Journal(DeviceCase):
                 self.assertEqual(saved['cinemaCorrections'], points)
 
     def test_delete_and_undo(self):
-        self.reset()
+        data = json.loads(sample)
+        fields = [dict(name='同行人', value='小林')]
+        data['schema'] = 6
+        next(r for r in data['records'] if r['id'] == 'p01')['customFields'] = fields
+        self.reset(json.dumps(data, ensure_ascii=False).encode())
         self.tap('film-p01')
         self.find('1 / 36')
         self.swipe(self.find('details'), 'up')
@@ -643,6 +647,8 @@ class Journal(DeviceCase):
         self.assertEqual(restored['tombstones'], [])
         movie = next(r for r in restored['records'] if r['id'] == 'p01')
         self.assertGreater(movie['updatedAt'], tombstone['deletedAt'])
+        self.assertEqual(movie['customFields'], fields)
+        self.assertEqual(restored['schema'], 6)
 
     def test_write_failure(self):
         self.reset()

@@ -61,7 +61,7 @@ export PATH="$studio/sdk/default/openharmony/toolchains:$studio/tools/ohpm/bin:$
 scripts/build.sh --build-mode release
 ```
 
-产物为 `entry/build/default/outputs/default/entry-default-unsigned.hap`。模拟器可用未签名包，真机需要配置应用签名。首次构建会从同级目录 `yingjian-core` 生成两种 ABI 的动态库及 ArkTS 类型声明。修改 Rust 后，在核心仓库执行 `scripts/build-harmony.sh --build-only` 再构建本项目。
+产物为 `entry/build/default/outputs/default/entry-default-unsigned.hap`。模拟器可用未签名包，真机需要配置应用签名。首次构建会从同级目录 `yingjian-core` 生成两种 ABI 的动态库及 ArkTS 类型声明。构建 0.2 时，客户端和 `yingjian-core` 都使用对应的 0.2 分支。切换分支或修改 Rust 后，在核心仓库执行 `scripts/build-harmony.sh --build-only` 重新生成动态库和类型声明，再构建本项目。
 
 ## 从哪里读代码
 
