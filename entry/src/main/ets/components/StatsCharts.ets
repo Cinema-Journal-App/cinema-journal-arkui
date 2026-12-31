@@ -1,7 +1,6 @@
 import { Journal } from '../model/Journal'
-import { Film } from '../model/Library'
-import { daysInMonth, FilmStatistics, FormatPart, heat, rgb, TrendPoint } from '../model/Statistics'
-import { accent, amber, ink, line, mono, muted, serif, surface, themeColor } from './Design'
+import { changeLabel, Comparison, FilmStatistics, rgb, TrendPoint } from '../model/Statistics'
+import { accent, amber, Chevron, iconColor, ink, line, mono, muted, serif, surface, themeColor } from './Design'
 
 @Styles
 function graphCard() {
@@ -15,6 +14,7 @@ export struct ReviewSwitch {
   @Require @Param choice: number
   @Require @Param reduced: boolean
   @Event select: (idx: number) => void = () => {}
+  @Param full: boolean = false
   @Local private segments: Area[] = []
 
   build() {
@@ -28,8 +28,9 @@ export struct ReviewSwitch {
       }
       Row() {
         Repeat<string>(this.labels).each((i: RepeatItem<string>) => {
-          Text(i.item).fontSize(12.5).lineHeight(16).fontColor(ink).fontWeight(i.index === this.choice ? FontWeight.Bold : FontWeight.Medium)
-            .padding({ left: 13, right: 13, top: 5, bottom: 5 }).accessibilitySelected(i.index === this.choice)
+          Text(i.item).fontSize(this.full ? 14 : 12.5).maxLines(1).maxFontScale(this.full ? 1.35 : 1.6)
+            .layoutWeight(this.full ? 1 : 0).textAlign(TextAlign.Center).fontColor(ink).fontWeight(i.index === this.choice ? FontWeight.Bold : FontWeight.Medium)
+            .padding({ left: this.full ? 1 : 13, right: this.full ? 1 : 13, top: this.full ? 9 : 6, bottom: this.full ? 9 : 6 }).accessibilitySelected(i.index === this.choice)
             .onAreaChange((old: Area, area: Area): void => {
               if (old.width !== area.width || old.height !== area.height || old.position.x !== area.position.x) {
                 this.segments[i.index!] = area
@@ -37,7 +38,7 @@ export struct ReviewSwitch {
             })
             .id(this.tag + '-' + i.index).onClick((): void => this.select(i.index!))
         }).key((label: string): string => label)
-      }
+      }.width(this.full ? '100%' : undefined)
     }.backgroundColor(line).padding(3).borderRadius(24)
   }
 }
@@ -49,10 +50,14 @@ export struct TrendChart {
   @Require @Param points: TrendPoint[]
   @Require @Param caption: string
   @Param distribution: boolean = false
+  @Param compact: boolean = false
   @Param spend: boolean = false
   @Param reduced: boolean = false
   @Param fontScale: number = 1
   @Event changeMetric: (s: boolean) => void = () => {}
+  @Event scan: (active: boolean) => void = () => {}
+  @Event inspect: (point: TrendPoint) => void = () => {}
+  @Local scanning: boolean = false
   @Local selected: number = -1
   @Local span: number = 0
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true))
@@ -64,15 +69,18 @@ export struct TrendChart {
   @Computed
   get readout(): string {
     const p = this.points[this.selected]
-    if (p) { return pointLabel(p) + ' · ' + p.count + ' 场 · ¥' + Math.round(p.cnySpend) }
+    if (p) {
+      return pointLabel(p) + ' · ' + p.count + ' 场' +
+        (!this.distribution && p.cnySpend ? ' · ¥' + Math.round(p.cnySpend) : '')
+    }
     if (!this.points.length) { return '' }
     if (this.spend) {
       const sum = this.points.reduce((n: number, v: TrendPoint): number => n + v.cnySpend, 0)
-      return '人民币票价累计 ¥' + Math.round(sum) + '（点击节点查看明细）'
+      return '人民币票价累计 ¥' + Math.round(sum)
     }
     const peak = this.points.reduce((best: TrendPoint, v: TrendPoint): TrendPoint => v.count > best.count ? v : best)
     return this.distribution ? '最多 ' + peak.month + ' 月（' + peak.count + ' 场）' :
-      '峰值 ' + pointLabel(peak) + ' · ' + peak.count + ' 场（点击柱条查看明细）'
+      '峰值 ' + pointLabel(peak) + ' · ' + peak.count + ' 场'
   }
 
   @Computed
@@ -81,15 +89,37 @@ export struct TrendChart {
     return Math.max(1, Math.ceil(this.points.length * needed * this.fontScale / Math.max(1, this.span - 34)))
   }
 
+  private scrub(x: number): void {
+    const i = Math.floor((x - 34) * this.points.length / Math.max(1, this.span - 34))
+    const next = Math.min(this.points.length - 1, Math.max(0, i))
+    if (next !== this.selected) {
+      this.selected = next
+    }
+  }
+
+  private release(): void {
+    if (!this.scanning) { return }
+    this.scanning = false
+    this.selected = -1
+    this.scan(false)
+  }
+
+  aboutToDisappear(): void { this.release() }
+
+  @Monitor('spend')
+  onMetricChanged(): void {
+    if (this.selected >= 0) { this.selected = -1 }
+  }
+
   @Monitor('spend', 'points', 'selected', 'span')
   paint(): void {
     if (!this.ready || this.span < 40 || !this.points.length) { return }
     const ctx = this.ctx
     const dark = (themeColor(this.getUIContext(), ink) & 255) > 128
     const color = this.distribution ? (dark ? '#A68AFF' : '#7743ED') :
-      this.spend ? (dark ? '#4CDDB1' : '#00897C') : '#F59E0B'
+      this.spend ? (dark ? '#4CDDB1' : '#00897C') : rgb(themeColor(this.getUIContext(), amber))
     const width = this.span - 34
-    const h = this.distribution ? 118 : 182
+    const h = this.compact ? 118 : 182
     const values = this.points.map((p: TrendPoint): number => this.spend ? p.cnySpend : p.count)
     const high = Math.max(1, ...values)
     const base = Math.pow(10, Math.floor(Math.log10(high)))
@@ -115,15 +145,6 @@ export struct TrendChart {
     }
     ctx.setLineDash([])
     ctx.strokeStyle = color
-    if (this.selected >= 0) {
-      const x = 34 + unit * (this.selected + .5)
-      ctx.globalAlpha = .4
-      ctx.beginPath()
-      ctx.moveTo(x, 8)
-      ctx.lineTo(x, 8 + h)
-      ctx.stroke()
-      ctx.globalAlpha = 1
-    }
     if (this.spend) {
       ctx.lineWidth = 2.5
       ctx.beginPath()
@@ -144,6 +165,7 @@ export struct TrendChart {
     ctx.fillStyle = color
     for (let i = 0; i < values.length; i++) {
       const x = 34 + unit * (i + .5)
+      ctx.globalAlpha = this.selected < 0 || this.selected === i ? 1 : .32
       if (this.spend) {
         if (values[i] > 0 || i === this.selected) {
           ctx.beginPath()
@@ -153,7 +175,6 @@ export struct TrendChart {
       } else if (values[i] > 0) {
         const w = Math.min(34, unit * .62)
         const r = Math.min(4, w / 3, (h + 8 - y[i]) / 2)
-        ctx.globalAlpha = this.selected < 0 || this.selected === i ? 1 : .36
         ctx.beginPath()
         ctx.moveTo(x - w / 2, h + 8)
         ctx.lineTo(x - w / 2, y[i] + r)
@@ -164,6 +185,18 @@ export struct TrendChart {
         ctx.closePath()
         ctx.fill()
       }
+    }
+    if (this.selected >= 0) {
+      const x = 34 + unit * (this.selected + .5)
+      ctx.setLineDash([4, 3])
+      ctx.globalAlpha = .65
+      ctx.lineWidth = 1.4
+      ctx.strokeStyle = rgb(themeColor(this.getUIContext(), ink))
+      ctx.beginPath()
+      ctx.moveTo(x, 8)
+      ctx.lineTo(x, 8 + h)
+      ctx.stroke()
+      ctx.globalAlpha = 1
     }
     ctx.restore()
   }
@@ -176,10 +209,23 @@ export struct TrendChart {
           ReviewSwitch({ tag: 'metricMode', labels: ['场次', '花费'], choice: this.spend ? 1 : 0, reduced: this.reduced,
             select: (i: number): void => this.changeMetric(i === 1) })
         }
-      }.width('100%')
-      Text(this.readout).fontSize(11).fontColor(this.selected < 0 ? muted : accent).id(this.name + '-value')
+      }.width('100%').constraintSize({ minHeight: 34 })
+      Row({ space: 5 }) {
+        Text(this.readout).fontSize(12).fontColor(this.selected < 0 ? muted : ink).layoutWeight(1).id(this.name + '-value')
+        if (this.selected < 0) {
+          Text('点按或长按扫查').fontSize(10).fontColor(muted)
+        } else if (!this.scanning) {
+          if (!this.distribution && this.points[this.selected]?.count > 0) {
+            Text(this.points[this.selected].year ? '查看该年 ›' : '看月历 ›').fontSize(12).fontColor(accent)
+              .padding({ top: 9, bottom: 9 }).id('trendInspect').onClick((): void => this.inspect(this.points[this.selected]))
+          }
+          Button('×', { type: ButtonType.Circle }).width(32).height(32).padding(0).fontSize(21)
+            .fontColor(ink).backgroundColor(line).accessibilityText('取消选中').id(this.name + '-clear')
+            .onClick((): void => { this.selected = -1 })
+        }
+      }.width('100%').constraintSize({ minHeight: 38 })
       Stack({ alignContent: Alignment.TopStart }) {
-        Canvas(this.ctx).width('100%').height(this.distribution ? 134 : 198)
+        Canvas(this.ctx).width('100%').height(this.compact ? 134 : 198)
           .onReady((): void => { this.ready = true; this.paint() })
           .onAreaChange((old: Area, area: Area): void => { this.span = Number(area.width) })
         Row() {
@@ -193,183 +239,180 @@ export struct TrendChart {
             .onClick((): void => { this.selected = this.selected === p.index ? -1 : p.index! })
           }).key((p: TrendPoint): string => pointLabel(p))
         }.width('100%').height('100%').padding({ left: 34 })
-      }.width('100%').height((this.distribution ? 134 : 198) + this.fontScale * 14)
+      }.width('100%').height((this.compact ? 134 : 198) + this.fontScale * 14)
+      // 长按识别成功才接管后续位移；不监听 LongPressGesture.onActionCancel（手指拖离初始位置会触发 cancel），统一由 Touch Up/Cancel 退出，避免扫查中途闪断。
+      .gesture(LongPressGesture({ duration: 220, repeat: false }).onAction((e: GestureEvent): void => {
+        if (!e.fingerList.length) { return }
+        this.scanning = true
+        this.scan(true)
+        this.scrub(e.fingerList[0].localX)
+      }))
+      .onTouch((e: TouchEvent): void => {
+        if (!this.scanning) { return }
+        if (e.type === TouchType.Move && e.touches.length) { this.scrub(e.touches[0].x) }
+        if (e.type === TouchType.Up || e.type === TouchType.Cancel) { this.release() }
+      })
       if (this.spend) { Text('花费趋势仅统计人民币票价').fontColor(muted).fontSize(11) }
     }.alignItems(HorizontalAlign.Start).graphCard().id(this.name)
   }
 }
 
 @ComponentV2
-export struct FormatChart {
-  @Require @Param stats: FilmStatistics
-  @Param fontScale: number = 1
-  @Local selected: number = -1
-  @Local span: number = 0
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true))
-  private ready: boolean = false
-
-  @Computed
-  get part(): FormatPart | undefined { return this.stats.formats[this.selected] }
-
-  @Monitor('stats', 'selected')
-  paint(): void {
-    if (!this.ready) { return }
-    const ctx = this.ctx
-    ctx.clearRect(0, 0, 198, 198)
-    ctx.save()
-    let cursor = -Math.PI / 2
-    this.stats.formats.forEach((part: FormatPart, index: number): void => {
-      const arc = 2 * Math.PI * part.share
-      const gap = this.stats.formats.length < 2 ? 0 : Math.min(.042, arc * .16)
-      ctx.beginPath()
-      ctx.strokeStyle = rgb(part.colorHex)
-      ctx.lineWidth = index === this.selected ? 38 : 33
-      ctx.globalAlpha = !this.part || index === this.selected ? 1 : .28
-      ctx.arc(99, 99, 75, cursor + gap / 2, cursor + arc - gap / 2)
-      ctx.stroke()
-      cursor += arc
-    })
-    ctx.restore()
-  }
-
-  private pick(event: ClickEvent): void {
-    const x = event.x - 99
-    const y = event.y - 99
-    if (Math.hypot(x, y) < 54) { this.selected = -1; return }
-    const fraction = (Math.atan2(y, x) / (2 * Math.PI) + 1.25) % 1
-    let arc = 0
-    const i = this.stats.formats.findIndex((v: FormatPart): boolean => { arc += v.share; return arc >= fraction })
-    this.selected = this.selected === i ? -1 : i
-  }
+export struct DeltaPill {
+  @Require @Param delta: number
+  @Require @Param percent: number | null
+  @Param prefix: string = ''
 
   build() {
-    Column({ space: 10 }) {
-      Text('制式分布').width('100%').fontSize(15).fontWeight(FontWeight.Bold).fontColor(ink)
-      Stack() {
-        Canvas(this.ctx).width(198).height(198).onReady((): void => { this.ready = true; this.paint() })
-        Column() {
-          Text(this.part ? Math.round(this.part.share * 100) + '%' : this.stats.totalScreenings.toString())
-            .fontFamily(serif).fontSize(29).fontColor(ink).maxLines(1).id('formatValue')
-          Text(this.part?.category ?? '共 ' + this.stats.formats.length + ' 种制式').fontSize(11).fontColor(muted)
-        }.width(110)
-      }.width(198).height(198).onClick((e: ClickEvent): void => this.pick(e))
-      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
-        Repeat<FormatPart>(this.stats.formats).each((part: RepeatItem<FormatPart>) => {
-          Row({ space: 5 }) {
-            Row().width(9).height(9).borderRadius(5).backgroundColor(rgb(part.item.colorHex))
-            Text(part.item.category).fontSize(12).fontColor(ink).layoutWeight(1)
-            Text(part.item.count.toString()).fontSize(11).fontFamily(mono).fontColor(ink)
-            Text(Math.round(part.item.share * 100) + '%').fontSize(10).fontColor(muted)
-          }.padding(9).width(this.span < 284 * this.fontScale ? '100%' : '49%').borderRadius(24)
-          .backgroundColor(this.selected === part.index ? '#33F59E0B' : line)
-          .margin({ bottom: 6 }).id('format-' + part.index).accessibilitySelected(this.selected === part.index)
-          .onClick((): void => { this.selected = this.selected === part.index ? -1 : part.index! })
-        }).key((f: FormatPart): string => f.category)
-      }.width('100%').onAreaChange((old: Area, a: Area): void => { this.span = Number(a.width) })
-    }.graphCard().id('formats')
+    Text(changeLabel(this.delta, this.percent, this.prefix)).fontSize(11).fontWeight(600)
+      .fontColor(this.delta > 0 ? '#14966C' : this.delta < 0 ? '#E45248' : muted)
+      .backgroundColor(this.delta > 0 ? '#190FAD76' : this.delta < 0 ? '#19E45248' : line)
+      .padding({ left: 7, right: 7, top: 4, bottom: 4 }).borderRadius(18)
   }
 }
 
-const months: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-
 @ComponentV2
-export struct ViewingCalendar {
-  @Require @Param journal: Journal
-  @Require @Param stats: FilmStatistics
-  @Require @Param year: number
-  @Event reveal: () => void = () => {}
-  @Local month: number = 0
-  @Local day: number = 0
+struct CompareYears {
+  @Require @Param comparison: Comparison
 
-  @Computed
-  get selected(): Film[] {
-    if (!this.month || !this.day) { return [] }
-    return this.journal.library.items.filter((f: Film): boolean =>
-      f.viewingYear === this.year && f.month === this.month && Number(f.record.date.split('.')[2]) === this.day)
-  }
-
-  @Computed
-  get summary(): string {
-    const peak = this.stats.busiestDay
-    return '共观影 ' + this.stats.activeDays + ' 天' + (peak ? ' · 最多 ' + peak.month + '月' + peak.day +
-      '日（' + peak.count + ' 场）' : '')
-  }
-
-  private choose(m: number, d: number): void {
-    const clear = this.month === m && this.day === d
-    this.month = clear ? 0 : m
-    this.day = clear ? 0 : d
+  @Builder
+  pair(label: string, now: number, last: number, delta: number, percent: number | null, prefix: string) {
+    Column({ space: 6 }) {
+      Row({ space: 6 }) {
+        Text(label).fontColor(muted).fontSize(12)
+        Text(prefix + Math.round(now)).fontFamily(mono).fontWeight(600).fontSize(16).fontColor(ink).layoutWeight(1)
+        DeltaPill({ delta: delta, percent: percent, prefix: prefix })
+      }.width('100%')
+      Row().width(100 * now / Math.max(1, now, last) + '%').height(8).borderRadius(5)
+        .backgroundColor(prefix ? '#149B87' : amber)
+      Row().width(100 * last / Math.max(1, now, last) + '%').height(6).borderRadius(5).backgroundColor(muted).opacity(.45)
+      Text(this.comparison.previousYear + ' 年同期  ' + prefix + Math.round(last)).fontSize(11).fontColor(muted)
+    }.width('100%').alignItems(HorizontalAlign.Start)
   }
 
   build() {
-    Column({ space: 10 }) {
-      Text(this.year + ' 年观影日历').fontWeight(FontWeight.Bold).fontSize(15).fontColor(ink)
-      Text(this.summary).fontColor(muted).fontSize(12).id('activeDays')
-      Column({ space: 1 }) {
-        Repeat<number>(months).each((m: RepeatItem<number>) => {
-          CalendarMonth({ month: m.item, stats: this.stats, selected: m.item === this.month ? this.day : 0,
-            choose: (d: number): void => this.choose(m.item, d) })
-        }).key((m: number): string => m.toString())
-      }.width('100%')
-      Row({ space: 4 }) {
-        Blank()
-        Text('少').fontSize(10).fontColor(muted)
-        ForEach([0, 1, 2, 3], (n: number) => {
-          Row().width(9).height(9).backgroundColor(n === 0 ? line : accent).opacity(n === 0 ? 1 : heat(n)).borderRadius(2)
-        }, (n: number): string => String(n))
-        Text('多').fontSize(10).fontColor(muted)
-      }.width('100%')
-      if (this.day) {
-        Divider().color(line)
-        Text(this.month + ' 月 ' + this.day + ' 日 · ' + (!this.selected.length ? '未观影' : this.selected.length + ' 场'))
-          .fontSize(13).fontColor(accent).id('dateInfo')
-        Repeat<Film>(this.selected).each((cell: RepeatItem<Film>) => {
-          Row({ space: 10 }) {
-            Text(cell.item.record.title).layoutWeight(1).fontSize(14).fontColor(ink)
-            Text(cell.item.shortFormat + '   ›').fontColor(muted).fontSize(12)
-          }.width('100%').constraintSize({ minHeight: 40 }).id('dayFilm-' + cell.item.record.id)
-          .onClick((): void => this.journal.open(cell.item, this.selected, '', 'stats'))
-        }).key((f: Film): string => f.record.id)
+    Column({ space: 14 }) {
+      Text('同期对比 · 1–' + this.comparison.maxMonth + ' 月').fontSize(15).fontWeight(600).fontColor(ink)
+      this.pair('场次', this.comparison.count, this.comparison.previousCount, this.comparison.countDelta,
+        this.comparison.countPercent, '')
+      if (this.comparison.previousCNYSpend || this.comparison.cnySpend) {
+        this.pair('人民币花费', this.comparison.cnySpend, this.comparison.previousCNYSpend,
+          this.comparison.spendDelta, this.comparison.spendPercent, '¥')
       }
-    }.alignItems(HorizontalAlign.Start).graphCard().id('calendar')
-    .onAreaChange((old: Area, area: Area): void => {
-      if (this.day && Number(area.height) > Number(old.height)) { this.reveal() }
-    })
+    }.alignItems(HorizontalAlign.Start).graphCard().id('yoy')
   }
 }
 
-const dayNumbers: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
-  17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
-
 @ComponentV2
-struct CalendarMonth {
-  @Require @Param month: number
+export struct StatsTrend {
   @Require @Param stats: FilmStatistics
-  @Param selected: number = 0
-  @Event choose: (d: number) => void = () => {}
+  @Require @Param journal: Journal
+  @Require @Param wide: boolean
+  @Require @Param fontScale: number
+  @Require @Param spend: boolean
+  @Param scanning: boolean = false
+  @Event changeMetric: (s: boolean) => void = () => {}
+  @Event scan: (active: boolean) => void = () => {}
+  @Event choose: (year: number) => void = () => {}
+  @Event calendar: (month: number, day: number) => void = () => {}
 
   @Computed
-  get length(): number { return daysInMonth(this.stats.selectedYear!, this.month) }
+  get peak(): TrendPoint {
+    return this.stats.yearlyTrend.reduce((a: TrendPoint, b: TrendPoint): TrendPoint => a.count > b.count ? a : b)
+  }
 
-  private count(day: number): number { return this.stats.dayCounts[this.month + '-' + day] ?? 0 }
+  @Computed
+  get favorite(): string {
+    const counts = this.stats.weekdayCounts ?? []
+    const n = Math.max(0, ...counts)
+    return n ? '最爱周' + '日一二三四五六'.charAt(counts.indexOf(n)) + ' · ' + n + ' 场' : '暂无完整日期'
+  }
+
+  @Builder
+  mainChart() {
+    TrendChart({ points: this.stats.selectedYear ? this.stats.monthlyTrend : this.stats.yearlyTrend,
+      caption: this.stats.selectedYear ? this.stats.selectedYear + ' 年各月节律' : '年度观影节律',
+      spend: this.spend, fontScale: this.fontScale, reduced: this.journal.motionReduced,
+      changeMetric: this.changeMetric, scan: this.scan, inspect: (point: TrendPoint): void => {
+        if (point.year) { this.choose(point.year) } else if (point.month) { this.calendar(point.month, 0) }
+      } })
+  }
+
+  @Builder
+  secondary() {
+    if (this.stats.yoy) {
+      CompareYears({ comparison: this.stats.yoy })
+    } else if (!this.stats.selectedYear) {
+      TrendChart({ points: this.stats.monthlyTrend, caption: '历年月份偏好', distribution: true, compact: !this.wide,
+        fontScale: this.fontScale, scan: this.scan })
+    }
+  }
+
+  @Builder
+  tile(title: string, detail: string, note: string, icon: Resource, link: string) {
+    Column({ space: 6 }) {
+      Row({ space: 5 }) {
+        Image(icon).width(15).height(15).colorFilter(iconColor(this.getUIContext(), accent))
+        Text(title).fontSize(12).fontColor(muted).layoutWeight(1)
+        if (link) { Chevron({ side: 10 }) }
+      }.width('100%')
+      Text(detail).fontFamily(serif).fontSize(24).fontColor(ink).fontWeight(600)
+      Text(note).fontSize(11).fontColor(muted)
+    }.alignItems(HorizontalAlign.Start).graphCard().layoutWeight(1).accessibilityGroup(true)
+    .id('sketch-' + title).onClick((): void => {
+      const day = this.stats.busiestDay
+      if (link === 'year') { this.choose(this.peak.year!) }
+      else if (link === 'day' && day) { this.calendar(day.month, day.day) }
+      else if (link) { this.journal.panel(link) }
+    })
+  }
+
+  @Builder
+  days() {
+    this.tile('观影活跃日', (this.stats.uniqueViewingDays ?? this.stats.activeDays) + ' 天',
+      this.stats.selectedYear ? this.stats.selectedYear + ' 年' : '横跨 ' + this.stats.yearlyTrend.length + ' 个观影年份',
+      $r('app.media.action_table'), '')
+    if (!this.stats.selectedYear) {
+      this.tile('最忙年份', this.peak.year + ' 年', this.peak.count + ' 场', $r('app.media.action_film'), 'year')
+    } else if (this.stats.busiestDay) {
+      this.tile('单日最高', this.stats.busiestDay.count + ' 场', this.stats.busiestDay.month + ' 月 ' +
+        this.stats.busiestDay.day + ' 日', $r('app.media.action_ticket'), 'day')
+    } else {
+      this.tile('单日最高', '—', '暂无完整日期', $r('app.media.action_ticket'), '')
+    }
+  }
+
+  @Builder
+  habits() {
+    this.tile('周末观影', this.stats.datedCount ? Math.round(100 * (this.stats.weekendCount ?? 0) /
+      this.stats.datedCount) + '%' : '—', this.favorite, $r('app.media.action_screen'), '')
+    if (this.stats.uniqueRegions) {
+      this.tile('观影地图', this.stats.uniqueRegions + ' 座', this.stats.uniqueCinemas + ' 家打卡影院',
+        $r('app.media.action_map'), 'footprints')
+    } else {
+      this.tile('打卡影院', this.stats.uniqueCinemas + ' 家', '查看影院总览', $r('app.media.action_cinema'), 'cinemas')
+    }
+  }
 
   build() {
-    Row() {
-      Text(this.month + '月').fontSize(11).fontColor(muted).width('33fp')
-      ForEach(dayNumbers, (d: number) => {
-        if (d <= this.length) {
-          Stack() {
-            Row().backgroundColor(this.count(d) ? accent : line).borderRadius(2)
-              .width('100%').constraintSize({ maxWidth: 18 }).aspectRatio(1)
-              .opacity(this.count(d) ? heat(this.count(d)) : 1)
-          }.layoutWeight(1).height(20).padding(1).borderRadius(3)
-          .border({ color: d === this.selected ? accent : Color.Transparent, width: d === this.selected ? 1.5 : 0 })
-          .id('day-' + this.month + '-' + d).accessibilityText(this.month + '月' + d + '日，' + this.count(d) + '场')
-          .onClick((): void => this.choose(d))
+    Scroll() {
+      Column({ space: 14 }) {
+        if (this.wide && (!this.stats.selectedYear || this.stats.yoy)) {
+          Row({ space: 16 }) {
+            Column() { this.mainChart() }.layoutWeight(1)
+            Column() { this.secondary() }.layoutWeight(1)
+          }.width('100%').alignItems(VerticalAlign.Top)
         } else {
-          Row().layoutWeight(1).height(20)
+          this.mainChart()
+          this.secondary()
         }
-      }, (d: number): string => String(d))
-    }.width('100%')
+        Text('观影速写').fontColor(ink).fontSize(17).fontWeight(600).margin({ top: 6 })
+        Row({ space: 10 }) {
+          this.days()
+          if (this.wide) { this.habits() }
+        }.width('100%')
+        if (!this.wide) { Row({ space: 10 }) { this.habits() }.width('100%') }
+      }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 16, right: 16, top: 12, bottom: this.journal.insets.bottom + 44 })
+    }.height('100%').width('100%').align(Alignment.Top).enableScrollInteraction(!this.scanning).scrollBar(BarState.Off).id('statsTrend')
   }
 }

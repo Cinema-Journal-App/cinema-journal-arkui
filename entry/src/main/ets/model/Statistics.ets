@@ -9,6 +9,17 @@ export interface Spend {
   average: number
 }
 
+export interface PriceSpread {
+  currency: string
+  min: number
+  minRecordID: string
+  minTitle: string
+  median: number
+  max: number
+  maxRecordID: string
+  maxTitle: string
+}
+
 export interface TrendPoint {
   month?: number
   year?: number
@@ -36,6 +47,7 @@ export interface Rewatch {
   title: string
   count: number
   recordIDs: string[]
+  latestDate: string
 }
 
 export interface Comparison {
@@ -64,6 +76,13 @@ export interface FilmStatistics {
   uniqueCinemas: number
   uniqueRegions: number
   spending: Spend[]
+  priceSpread: PriceSpread | null
+  specialFormatCount: number
+  dayRecordIDs: Record<string, string[]>
+  uniqueViewingDays: number
+  weekdayCounts: number[]
+  weekendCount: number
+  datedCount: number
   yearlyTrend: TrendPoint[]
   monthlyTrend: TrendPoint[]
   formats: FormatPart[]
@@ -100,8 +119,12 @@ export async function statistics(input: string, year: number): Promise<FilmStati
 }
 
 export function amount(item: Spend, options: RecordOptions, average: boolean = false): string {
-  const label = options.currencyNames[options.currencies.indexOf(item.currency)]?.split(' ')[1] ?? item.currency + ' '
-  const n = average ? Math.round(item.average * 10) / 10 : item.total
+  return priceText(average ? item.average : item.total, item.currency, options, average)
+}
+
+export function priceText(price: number, currency: string, options: RecordOptions, average: boolean = false): string {
+  const label = options.currencyNames[options.currencies.indexOf(currency)]?.split(' ')[1] ?? currency + ' '
+  const n = average ? Math.round(price * 10) / 10 : price
   if (Math.abs(n - Math.round(n)) < 0.0000001) { return label + Math.round(n) }
   return label + n.toFixed(average ? 1 : 2)
 }
