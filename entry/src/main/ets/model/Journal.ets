@@ -115,6 +115,7 @@ export class Journal {
   byCinema: Map<string, Cinema> = new Map<string, Cinema>()
   visitGroup: string = ''
   visitIDs: string[] = []
+  statsYear: number = 0
   shareYear: number = 0
   shareID: string = ''
   reel: Film[] = []
@@ -360,6 +361,12 @@ export class Journal {
   peekStatistics(year: number): FilmStatistics | undefined {
     const hit = this.statsCache.get(year)
     return hit && hit.data === this.store.data ? hit.report : undefined
+  }
+
+  openStatsYear(year: number): void {
+    if (this.busy || !year) { return }
+    this.statsYear = year
+    this.push('statsYear')
   }
 
   visits(title: string, ids: string[]): void {

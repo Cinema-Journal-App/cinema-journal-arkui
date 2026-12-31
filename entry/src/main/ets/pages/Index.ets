@@ -74,6 +74,8 @@ struct Index {
       ScreeningPage({ journal: this.journal })
     } else if (name === 'stats') {
       StatsPage({ journal: this.journal })
+    } else if (name === 'statsYear') {
+      StatsPage({ journal: this.journal, initialYear: this.journal.statsYear })
     } else if (name === 'visits') {
       VisitsPage({ journal: this.journal })
     } else if (name === 'search') {

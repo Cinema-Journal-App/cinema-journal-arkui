@@ -14,6 +14,7 @@ import { CalendarTarget, StatsLedger } from './StatsLedger'
 @ComponentV2
 export struct StatsPage {
   @Require @Param journal: Journal
+  @Param initialYear: number = 0
   @Local active: number = 0
   @Local year: number = 0
   @Local span: number = 0
@@ -47,9 +48,21 @@ export struct StatsPage {
   }
 
   private choose(year: number): void {
+    if (this.initialYear > 0 && year === 0) {
+      this.journal.back()
+      return
+    }
     if (this.year === year) { return }
     this.target = undefined
     this.year = year
+  }
+
+  private drillDown(year: number): void {
+    if (this.initialYear > 0) {
+      this.choose(year)
+    } else {
+      this.journal.openStatsYear(year)
+    }
   }
 
   private yearMenu(): MenuElement[] {
@@ -58,13 +71,19 @@ export struct StatsPage {
     })
   }
 
-  aboutToAppear(): void { this.read() }
+  aboutToAppear(): void {
+    if (this.initialYear > 0) { this.year = this.initialYear }
+    this.read()
+  }
   aboutToDisappear(): void { this.pending++ }
 
   @Monitor('year', 'journal.library')
   async read(): Promise<void> {
     const key = ++this.pending
-    if (!this.years.includes(this.year)) { this.choose(0); return }
+    if (!this.years.includes(this.year)) {
+      if (this.initialYear > 0) { this.journal.back() } else { this.choose(0) }
+      return
+    }
     this.error = false
     const cached = this.journal.peekStatistics(this.year)
     if (cached) {
@@ -82,7 +101,9 @@ export struct StatsPage {
 
   @Builder
   header() {
-    ToolHeader({ inTitleBar: true, journal: this.journal, caption: '观影统计', reportYear: this.year || this.years[1] || 0 })
+    ToolHeader({ inTitleBar: true, journal: this.journal,
+      caption: this.initialYear > 0 ? (this.year || this.initialYear) + ' 年统计' : '观影统计',
+      reportYear: this.year || this.years[1] || 0 })
   }
 
   @Builder
@@ -126,14 +147,14 @@ export struct StatsPage {
                 StatsTrend({ stats: report, journal: this.journal, wide: this.wide, fontScale: this.fontScale,
                   spend: this.spend, scanning: this.scanning, changeMetric: (spend: boolean): void => { this.spend = spend },
                   scan: (active: boolean): void => { this.scanning = active },
-                  choose: (year: number): void => this.choose(year),
+                  choose: (year: number): void => this.drillDown(year),
                   calendar: (month: number, day: number): void => {
                     this.target = { month: month, day: day }
                     this.active = 2
                   } })
                 StatsTaste({ stats: report, journal: this.journal, wide: this.wide, fontScale: this.fontScale })
                 StatsLedger({ stats: report, journal: this.journal, wide: this.wide, target: this.target,
-                  fontScale: this.fontScale, choose: (year: number): void => this.choose(year) })
+                  fontScale: this.fontScale, choose: (year: number): void => this.drillDown(year) })
               }.index(this.active).onChange((i: number): void => { this.active = i })
               .loop(false).cachedCount(2).indicator(false).duration(this.journal.motionReduced ? 0 : 200)
               .disableSwipe(this.scanning).width('100%').layoutWeight(1).id('statsPager')
