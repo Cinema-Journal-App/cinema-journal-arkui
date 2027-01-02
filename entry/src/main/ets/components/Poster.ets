@@ -17,6 +17,7 @@ export struct CoverImage {
   @Param pixels: number = 342
   @Param backdrop: boolean = false
   @Param inFlight: boolean = false
+  @Event onFallback: (fallback: boolean) => void = (): void => {}
   @Local source: string = ''
   private job: number = 0
 
@@ -28,14 +29,19 @@ export struct CoverImage {
     const job = ++this.job
     if (!this.path) {
       this.source = ''
+      this.onFallback(true)
       return
     }
     const host = this.getUIContext().getHostContext() as common.UIAbilityContext
     this.source = cachedCoverUri(host.cacheDir, this.path, this.pixels)
+    this.onFallback(!this.source)
     // 飞行层沿用起点已有的封面，清晰大图由下方详情页加载。
     if (this.inFlight && this.source) { return }
     coverImage(host.cacheDir, this.path, this.pixels, (uri: string): void => {
-      if (job === this.job && uri && uri !== this.source) { this.source = uri }
+      if (job === this.job && uri) {
+        if (uri !== this.source) { this.source = uri }
+        this.onFallback(false)
+      }
     })
   }
 
@@ -50,6 +56,7 @@ export struct CoverImage {
         } else {
           Image(this.source).objectFit(ImageFit.Cover).width('100%').height('100%')
             .syncLoad(this.inFlight).autoResize(!this.inFlight).id('poster-' + this.pixels + this.path)
+            .onError((): void => { this.onFallback(true) })
         }
       }
     }.width('100%').height('100%').hitTestBehavior(HitTestMode.None)
@@ -66,6 +73,20 @@ export struct Poster {
   @Param badgeAlpha: number = 0
   @Param inFlight: boolean = false
   @Param pixels: number = 342
+  @Local private showLettering: boolean = true
+
+  aboutToAppear(): void { this.syncFallback() }
+
+  @Monitor('film', 'pixels')
+  syncFallback(): void {
+    const path = this.film.poster?.poster ?? ''
+    if (!path) {
+      this.showLettering = true
+      return
+    }
+    const host = this.getUIContext().getHostContext() as common.UIAbilityContext
+    this.showLettering = !cachedCoverUri(host.cacheDir, path, this.pixels)
+  }
 
   private letterScale(): number {
     return this.film.vertical ? Math.min(0.19, 0.96 / this.film.posterText.split('\n').length) : 0.13
@@ -73,15 +94,22 @@ export struct Poster {
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      Text(this.film.posterText).fontSize(this.posterWidth * this.letterScale() + 'vp')
-        .lineHeight(this.posterWidth * this.letterScale() * 1.2 + 'vp')
-        .fontWeight(FontWeight.Medium).fontFamily(serif).fontColor('#F5FFFFFF')
-        .maxLines(6).textOverflow({ overflow: TextOverflow.Ellipsis })
-        .margin(this.posterWidth * 0.11)
-      Text('影 见').fontSize(Math.max(7, this.posterWidth * 0.065) + 'vp').fontColor('#69FFFFFF')
-        .position({ right: this.posterWidth * 0.09, bottom: this.posterWidth * 0.09 })
+      if (this.showLettering) {
+        Text(this.film.posterText).fontSize(this.posterWidth * this.letterScale() + 'vp')
+          .lineHeight(this.posterWidth * this.letterScale() * 1.2 + 'vp')
+          .fontWeight(FontWeight.Medium).fontFamily(serif).fontColor('#F5FFFFFF')
+          .maxLines(6).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .margin(this.posterWidth * 0.11)
+        Text('影 见').fontSize(Math.max(7, this.posterWidth * 0.065) + 'vp').fontColor('#69FFFFFF')
+          .position({ right: this.posterWidth * 0.09, bottom: this.posterWidth * 0.09 })
+      }
       if (this.film.poster?.poster) {
-        CoverImage({ path: this.film.poster?.poster ?? '', pixels: this.pixels, inFlight: this.inFlight })
+        CoverImage({
+          path: this.film.poster?.poster ?? '',
+          pixels: this.pixels,
+          inFlight: this.inFlight,
+          onFallback: (fallback: boolean): void => { this.showLettering = fallback }
+        })
       }
       if (this.film.upcoming && this.badgeAlpha > 0) {
         Text('待看').fontSize(10).fontColor('#191004').fontWeight(FontWeight.Bold)

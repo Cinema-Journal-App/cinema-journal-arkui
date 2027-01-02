@@ -11,6 +11,10 @@ export function archivePath(directory: string, id: string): string {
   return directory + '/TicketPhotos/' + encodeURIComponent(id) + '.jpg'
 }
 
+export function pickupCachePath(directory: string, id: string): string {
+  return directory + '/TicketPhotos/' + encodeURIComponent(id) + '.codes.json'
+}
+
 export async function photoSummary(directory: string): Promise<string> {
   try {
     const root = directory + '/TicketPhotos'
@@ -67,6 +71,7 @@ export async function savePhoto(directory: string, id: string, original?: image.
   const temp = path + '.part'
   try {
     if (!original) {
+      await discardFile(pickupCachePath(directory, id))
       if (await fileIo.access(path)) { await fileIo.unlink(path) }
       return
     }
@@ -78,6 +83,7 @@ export async function savePhoto(directory: string, id: string, original?: image.
       await jpegFile(pixels, temp, 82)
     } finally { await pixels.release() }
     await fileIo.rename(temp, path)
+    await discardFile(pickupCachePath(directory, id))
   } catch {
     await discardFile(temp)
     throw new Error('无法写入票根原图')

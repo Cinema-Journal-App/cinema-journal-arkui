@@ -3,7 +3,9 @@ import { common } from '@kit.AbilityKit'
 import { Journal } from '../model/Journal'
 import { FeedRow, GridAnchor, HomeFeed, MonthMark, TileLayout } from '../model/HomeFeed'
 import { Film, spokenSummary } from '../model/Library'
+import { PickupReady, upcomingPickupFilms } from '../model/PickupCodes'
 import { EmptyLibrary, HomeShade, Masthead, Toolbar, YearHeading } from './Masthead'
+import { PickupViewer, HomePickupBanner } from './PickupCode'
 import { PosterTile } from './Poster'
 import { Hero } from './Hero'
 import { TicketCard } from './Ticket'
@@ -21,6 +23,10 @@ export struct Home {
   @Local thumb: number = 0
   @Local currentYear: number = 0
   @Local private addPress: boolean = false
+  @Local private pickups: PickupReady[] = []
+  @Local private pickupOpen: boolean = false
+  @Local private pickupFilmId: string = ''
+  private pickupJob: number = 0
   private dragStartThumb: number = 0
   private scroller: Scroller = new Scroller()
   private first: number = 0
@@ -43,12 +49,69 @@ export struct Home {
 
   aboutToAppear(): void {
     this.journal.registerReveal('home', this.revealSource)
+    this.refreshPickups()
   }
 
   aboutToDisappear(): void {
+    this.pickupJob++
+    this.journal.setOverlay('pickup-home', false)
     clearTimeout(this.hideTimer)
     this.anchor.save('')
     this.journal.unregisterReveal('home', this.revealSource)
+  }
+
+  @Monitor('journal.library', 'journal.photoRevision')
+  refreshPickups(): void {
+    const job = ++this.pickupJob
+    const host = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined
+    if (!host) { return }
+    const films = this.journal.library.items
+    if (!films.some((film: Film): boolean => film.upcoming)) {
+      this.pickups = []
+      this.closePickup()
+      return
+    }
+    upcomingPickupFilms(films, host.filesDir).then((ready: PickupReady[]): void => {
+      if (job !== this.pickupJob) { return }
+      this.pickups = ready
+      if (this.pickupOpen) {
+        if (ready.length === 0) {
+          this.closePickup()
+        } else if (!ready.some((item: PickupReady): boolean => item.film.record.id === this.pickupFilmId)) {
+          this.pickupFilmId = ready[0].film.record.id
+        }
+      }
+    }).catch((): void => {})
+  }
+
+  private openPickup(id: string): void {
+    this.pickupFilmId = id
+    this.pickupOpen = true
+    this.journal.setOverlay('pickup-home', true)
+  }
+
+  private closePickup(): void {
+    this.pickupOpen = false
+    this.journal.setOverlay('pickup-home', false)
+  }
+
+  @Builder
+  pickupCover() {
+    if (this.pickups.length > 0) {
+      PickupViewer({
+        pickups: this.pickups,
+        initialId: this.pickupFilmId,
+        revision: this.journal.photoRevision,
+        reduced: this.journal.motionReduced,
+        insets: this.journal.insets,
+        allowDetail: true,
+        onOpenDetail: (id: string): void => {
+          const film = this.journal.byId.get(id)
+          if (film) { this.journal.open(film) }
+        },
+        onDismiss: (): void => this.closePickup()
+      })
+    }
   }
 
   private revealSource = (id: string): boolean => {
@@ -207,6 +270,14 @@ export struct Home {
       ListItem() {
         Column() {
           Masthead({ journal: this.journal, wide: this.span >= 600 * this.feed.scale })
+          if (this.pickups.length > 0) {
+            HomePickupBanner({
+              pickups: this.pickups,
+              wide: this.feed.wide,
+              narrow: this.span < 320,
+              onOpenPickup: (ready: PickupReady): void => this.openPickup(ready.film.record.id)
+            })
+          }
           if (this.journal.library.featured.length > 0) {
             Column() {
               Hero({ journal: this.journal, wide: this.feed.wide, typeScale: this.feed.scale,
@@ -319,6 +390,12 @@ export struct Home {
       if (this.journal.navWidthVp !== Number(area.width)) { this.journal.frames.updateScreen() }
       this.journal.navWidthVp = Number(area.width)
       this.journal.navHeightVp = Number(area.height)
+    })
+    .bindContentCover($$this.pickupOpen, this.pickupCover, {
+      enableSafeArea: true,
+      backgroundColor: '#121110',
+      modalTransition: this.journal.motionReduced ? ModalTransition.NONE : ModalTransition.DEFAULT,
+      onDisappear: (): void => { this.journal.setOverlay('pickup-home', false) }
     })
   }
 }

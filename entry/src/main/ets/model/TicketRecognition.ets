@@ -21,8 +21,7 @@ function bounds(xs: number[], ys: number[]): TicketBox {
 export async function findCodes(pixels: image.PixelMap, cache: string): Promise<TicketBox[]> {
   const path = await scanFile(pixels, cache)
   try {
-    const results = await detectBarcode.decode({ uri: fileUri.getUriFromPath(path) },
-      { scanTypes: [scanCore.ScanType.ALL], enableMultiMode: true })
+    const results = await detectBarcodeResults(path)
     const boxes: TicketBox[] = []
     for (const code of results) {
       const r = code.scanCodeRect
@@ -37,6 +36,15 @@ export async function findCodes(pixels: image.PixelMap, cache: string): Promise<
   } catch {
     throw new Error('未能检测票码')
   } finally { await discardFile(path) }
+}
+
+export async function detectBarcodeResults(path: string): Promise<scanBarcode.ScanResult[]> {
+  try {
+    return await detectBarcode.decode({ uri: fileUri.getUriFromPath(path) },
+      { scanTypes: [scanCore.ScanType.ALL], enableMultiMode: true })
+  } catch (error) {
+    throw error instanceof Error ? error : new Error('未能检测票码')
+  }
 }
 
 export async function coverCodes(pixels: image.PixelMap, boxes: TicketBox[], black: boolean): Promise<void> {

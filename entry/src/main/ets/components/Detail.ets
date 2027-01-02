@@ -5,6 +5,7 @@ import { Journal } from '../model/Journal'
 import { FilmSection } from './FilmSection'
 import { backdropIndices, CoverImage, Poster } from './Poster'
 import { ArchivedTicket } from './TicketImage'
+import { DetailPickupCard } from './PickupCode'
 import { TicketStub } from './Ticket'
 import { confirmDelete, floatingTitle, iconColor, ink, muted, paper, paperTint, themeColor, PageFocus } from './Design'
 import { DetailActions } from './DetailActions'
@@ -200,7 +201,16 @@ struct DetailPageContent {
         Text(this.liveFilm.posterCaption).fontColor(muted).fontSize(13).margin({ top: 7 }).textAlign(this.wide ? TextAlign.Start : TextAlign.Center)
       }
       if (this.motion.ticketReady) {
-        Column() { TicketStub({ film: this.liveFilm }) }.width('100%').margin({ top: 26 })
+        Column() {
+          DetailPickupCard({
+            film: this.liveFilm,
+            revision: this.journal.photoRevision,
+            reduced: this.journal.motionReduced,
+            insets: this.journal.insets,
+            onOpenChange: (open: boolean): void => { this.journal.setOverlay('pickup-detail', open) }
+          })
+          TicketStub({ film: this.liveFilm })
+        }.width('100%').margin({ top: 26 })
       }
       if (this.motion.factsReady) {
         ArchivedTicket({ recordId: this.liveFilm.record.id, revision: this.journal.photoRevision,
